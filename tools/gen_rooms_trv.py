@@ -1,6 +1,6 @@
 ﻿# Izrađuje ha/sobe-glave.yaml (logika po sobama: Sonoff glave TRV-ZBT + senzori SNZB-02D + termostat sobe za aplikaciju).
-# Pokretanje: python -I gen_sobe_glave.py ..\ha\sobe-glave.yaml
-# Imena uređaja u Zigbee2MQTT MORAJU biti kao u zigbee-priprema.md (glava_<soba>, senzor_<soba>).
+# Pokretanje: python gen_rooms_trv.py ../homeassistant/packages/rooms_trv.yaml
+# Imena uređaja u Zigbee2MQTT MORAJU biti glava_<soba>, senzor_<soba>.
 import sys
 
 ADMIN = "YOUR_ADMIN_USER_ID"   # admin
@@ -28,7 +28,7 @@ def smije(ctx, k="k"):
 o = []
 w = o.append
 w("""# LOGIKA PO SOBAMA + APLIKACIJA – Sonoff glave TRV-ZBT Gen2 + senzori SNZB-02D (27.11.2026., prije opreme).
-# NE MIJENJATI RUČNO – izrađuje alati/gen_sobe_glave.py. Na serveru: /config/packages/sobe_glave.yaml.
+# NE MIJENJATI RUČNO – izrađuje tools/gen_rooms_trv.py (generated file, edit the generator).
 #
 # Termostat sobe (climate.soba_<k>, generic_thermostat) = ono što ukućani vide i okreću u aplikaciji. Zadana koju
 # netko postavi na termostatu ili okretanjem glave postaje PRIVREMENA zadana sobe (do promjene rasporeda ili 1 h / 3 h).

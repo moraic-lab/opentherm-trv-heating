@@ -1,5 +1,5 @@
 # LOGIKA PO SOBAMA + APLIKACIJA – Sonoff glave TRV-ZBT Gen2 + senzori SNZB-02D (27.11.2026., prije opreme).
-# NE MIJENJATI RUČNO – izrađuje alati/gen_sobe_glave.py. Na serveru: /config/packages/sobe_glave.yaml.
+# NE MIJENJATI RUČNO – izrađuje tools/gen_rooms_trv.py (generated file, edit the generator).
 #
 # Termostat sobe (climate.soba_<k>, generic_thermostat) = ono što ukućani vide i okreću u aplikaciji. Zadana koju
 # netko postavi na termostatu ili okretanjem glave postaje PRIVREMENA zadana sobe (do promjene rasporeda ili 1 h / 3 h).

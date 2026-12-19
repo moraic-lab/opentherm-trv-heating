@@ -1,4 +1,4 @@
-# HA paket: /config/packages/grijanje_ot.yaml (2.11.2026.)
+# HA package: /config/packages/boiler_ot.yaml (called grijanje_ot.yaml in the comments)
 # Opcija 1: kotao u OpenTherm načinu, HA određuje polaz (vanjska krivulja + ručna sobna korekcija),
 # max. modulaciju (ID14, po vanjskoj temp. + jutarnji start) i kada grije (raspored).
 # Glavni prekidač: input_boolean.ot_upravljanje_ha (zadano ISKLJUČEN).
@@ -346,6 +346,16 @@ timer:
 
 template:
   - binary_sensor:
+      # Pump running = OpenTherm mode and (CH enabled or DHW or flame). In my HA this is a helper made in the UI.
+      - name: "Pumpa radi"
+        unique_id: pumpa_radi
+        device_class: running
+        state: >-
+          {{ is_state('binary_sensor.grijanje_kotao_kotao_odgovara_ot', 'on')
+             and (is_state('switch.grijanje_kotao_grijanje_dozvoljeno_ot', 'on')
+                  or is_state('binary_sensor.grijanje_kotao_topla_voda_radi', 'on')
+                  or is_state('binary_sensor.grijanje_kotao_plamen', 'on')) }}
+
       - name: "OT dnevni period"
         unique_id: ot_dnevni_period
         icon: mdi:clock-outline
@@ -538,7 +548,7 @@ template:
           {% set n = '' if is_state('binary_sensor.ot_dnevni_period', 'on') else '_noc' %}
           {% set k = 'bedroom1' if 'bedroom1' in s else 'boravak' if 'Dnevni boravak' in s else 'bedroom3' if 'bedroom3' in s
                  else 'kuhinja' if 'Kuhinja' in s else 'hodnik' if 'Hodnik' in s else 'kupaona' if 'Kupaona' in s
-                 else 'bedroom2' if s.startswith('Mi') else '' %}
+                 else 'bedroom2' if 'bedroom2' in s else '' %}
           {% set n = '_vecer' if k == 'kupaona' and n == '' and now() >= today_at(states('input_datetime.ot_kupaona_vecer_od')) else n %}
           {% if is_state('input_boolean.ot_mjerac_privremena_aktivna', 'on')
                 and states('input_number.ot_mjerac_privremena') | float(none) is not none %}{{ states('input_number.ot_mjerac_privremena') | float }}
@@ -551,7 +561,7 @@ template:
             {% set n = '' if is_state('binary_sensor.ot_dnevni_period', 'on') else '_noc' %}
             {% set k = 'bedroom1' if 'bedroom1' in s else 'boravak' if 'Dnevni boravak' in s else 'bedroom3' if 'bedroom3' in s
                    else 'kuhinja' if 'Kuhinja' in s else 'hodnik' if 'Hodnik' in s else 'kupaona' if 'Kupaona' in s
-                   else 'bedroom2' if s.startswith('Mi') else '' %}
+                   else 'bedroom2' if 'bedroom2' in s else '' %}
             {% set n = '_vecer' if k == 'kupaona' and n == '' and now() >= today_at(states('input_datetime.ot_kupaona_vecer_od')) else n %}
             {{ ('input_number.ot_zadana_' ~ k ~ n) if k != ''
                else ('input_number.ot_sobna_dan' if n == '' else 'input_number.ot_sobna_noc') }}
