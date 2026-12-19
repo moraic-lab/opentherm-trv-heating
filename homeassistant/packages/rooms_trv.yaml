@@ -1,0 +1,2308 @@
+# LOGIKA PO SOBAMA + APLIKACIJA – Sonoff glave TRV-ZBT Gen2 + senzori SNZB-02D (27.11.2026., prije opreme).
+# NE MIJENJATI RUČNO – izrađuje alati/gen_sobe_glave.py. Na serveru: /config/packages/sobe_glave.yaml.
+#
+# Termostat sobe (climate.soba_<k>, generic_thermostat) = ono što ukućani vide i okreću u aplikaciji. Zadana koju
+# netko postavi na termostatu ili okretanjem glave postaje PRIVREMENA zadana sobe (do promjene rasporeda ili 1 h / 3 h).
+# Termostat „Isključeno” = soba ne traži toplinu, glava zatvorena (osim minimalnog protoka kupaone).
+# Prioritet zadane: privremena > način kuće (Odmor / Nitko doma) > raspored sobe (dan / noć / kupaona večer).
+# Raspored: zajednički (ot_dan_od / ot_dan_do, kao mjerač) ili vlastiti po sobi (radni dan / vikend jutro, noć od).
+# Temperatura sobe: senzor_<soba> (+ korekcija), inače prosjek glava, inače Wemos mjerač ako je u toj sobi.
+#
+# Dva izbora za admina:
+#  1) input_select.sobe_glave_nacin – "HA ne dira glave" / "Glave same (zadana)" / "On/off (HA)" (30 °C / 5 °C).
+#  2) input_boolean.sobe_vode_kotao – sobe (umjesto jednog mjerača) odlučuju grije li kotao. Uključuje korisnik.
+input_select:
+  sobe_glave_nacin:
+    name: "Glave: način rada"
+    icon: mdi:radiator
+    options:
+      - "HA ne dira glave"
+      - "Glave same (zadana)"
+      - "On/off (HA)"
+  kuca_nacin:
+    name: "Kuća: način"
+    icon: mdi:home-account
+    options:
+      - "Doma"
+      - "Nitko doma"
+      - "Odmor"
+input_boolean:
+  sobe_vode_kotao:
+    name: "Sobe (glave) vode kotao umjesto mjerača"
+    icon: mdi:home-thermometer
+  kuca_auto_nitko_doma:
+    name: "Kuća: sama prebaci na Nitko doma (mobiteli)"
+    icon: mdi:map-marker-radius
+  soba_kuhinja_vodi:
+    name: "Kuhinja: utječe na kotao"
+    icon: mdi:fire
+  soba_kuhinja_privremena_aktivna:
+    name: "Kuhinja: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_kuhinja_vlastiti_raspored:
+    name: "Kuhinja: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_kuhinja_grijac:
+    name: "Kuhinja: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_kuhinja_zadrzi:
+    name: "Kuhinja: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  soba_boravak_vodi:
+    name: "Boravak: utječe na kotao"
+    icon: mdi:fire
+  soba_boravak_privremena_aktivna:
+    name: "Boravak: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_boravak_vlastiti_raspored:
+    name: "Boravak: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_boravak_grijac:
+    name: "Boravak: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_boravak_zadrzi:
+    name: "Boravak: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  soba_hodnik_vodi:
+    name: "Hodnik: utječe na kotao"
+    icon: mdi:fire
+  soba_hodnik_privremena_aktivna:
+    name: "Hodnik: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_hodnik_vlastiti_raspored:
+    name: "Hodnik: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_hodnik_grijac:
+    name: "Hodnik: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_hodnik_zadrzi:
+    name: "Hodnik: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  soba_kupaona_vodi:
+    name: "Kupaona: utječe na kotao"
+    icon: mdi:fire
+  soba_kupaona_privremena_aktivna:
+    name: "Kupaona: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_kupaona_vlastiti_raspored:
+    name: "Kupaona: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_kupaona_grijac:
+    name: "Kupaona: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_kupaona_zadrzi:
+    name: "Kupaona: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  soba_bedroom1_vodi:
+    name: "bedroom1: utječe na kotao"
+    icon: mdi:fire
+  soba_bedroom1_privremena_aktivna:
+    name: "bedroom1: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_bedroom1_vlastiti_raspored:
+    name: "bedroom1: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_bedroom1_grijac:
+    name: "bedroom1: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_bedroom1_zadrzi:
+    name: "bedroom1: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  soba_bedroom2_vodi:
+    name: "bedroom2: utječe na kotao"
+    icon: mdi:fire
+  soba_bedroom2_privremena_aktivna:
+    name: "bedroom2: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_bedroom2_vlastiti_raspored:
+    name: "bedroom2: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_bedroom2_grijac:
+    name: "bedroom2: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_bedroom2_zadrzi:
+    name: "bedroom2: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  soba_bedroom3_vodi:
+    name: "bedroom3: utječe na kotao"
+    icon: mdi:fire
+  soba_bedroom3_privremena_aktivna:
+    name: "bedroom3: privremena zadana aktivna"
+    icon: mdi:timer-sand
+  soba_bedroom3_vlastiti_raspored:
+    name: "bedroom3: vlastiti raspored"
+    icon: mdi:calendar-clock
+  soba_bedroom3_grijac:
+    name: "bedroom3: termostat traži (prikaz)"
+    icon: mdi:radiator
+  soba_bedroom3_zadrzi:
+    name: "bedroom3: zadnja glava drži otvoreno"
+    icon: mdi:valve-open
+  sobe_otvorenost_auto:
+    name: "Glave: otvorenost protiv šuma (auto)"
+    icon: mdi:valve
+input_number:
+  sobe_otvorenost_min:
+    name: "Glave: najmanja tiha otvorenost dok grije"
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: box
+    icon: mdi:valve
+  kuca_nitko_doma_temp:
+    name: "Kuća: najviše kad nitko nije doma"
+    min: 12
+    max: 21
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:home-export-outline
+  kuca_odmor_temp:
+    name: "Kuća: temperatura na odmoru"
+    min: 7
+    max: 18
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:airplane
+  soba_kuhinja_privremena:
+    name: "Kuhinja: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_kuhinja_korekcija:
+    name: "Kuhinja: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+  soba_boravak_privremena:
+    name: "Boravak: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_boravak_korekcija:
+    name: "Boravak: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+  soba_hodnik_privremena:
+    name: "Hodnik: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_hodnik_korekcija:
+    name: "Hodnik: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+  soba_kupaona_privremena:
+    name: "Kupaona: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_kupaona_korekcija:
+    name: "Kupaona: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+  soba_bedroom1_privremena:
+    name: "bedroom1: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_bedroom1_korekcija:
+    name: "bedroom1: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+  soba_bedroom2_privremena:
+    name: "bedroom2: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_bedroom2_korekcija:
+    name: "bedroom2: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+  soba_bedroom3_privremena:
+    name: "bedroom3: privremena zadana"
+    min: 5
+    max: 28
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  soba_bedroom3_korekcija:
+    name: "bedroom3: korekcija senzora"
+    min: -3
+    max: 3
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:tune-vertical
+input_datetime:
+  soba_kuhinja_privremena_do:
+    name: "Kuhinja: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_kuhinja_dan_od:
+    name: "Kuhinja: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_kuhinja_dan_od_vikend:
+    name: "Kuhinja: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_kuhinja_noc_od:
+    name: "Kuhinja: noć od"
+    has_time: true
+    icon: mdi:weather-night
+  soba_boravak_privremena_do:
+    name: "Boravak: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_boravak_dan_od:
+    name: "Boravak: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_boravak_dan_od_vikend:
+    name: "Boravak: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_boravak_noc_od:
+    name: "Boravak: noć od"
+    has_time: true
+    icon: mdi:weather-night
+  soba_hodnik_privremena_do:
+    name: "Hodnik: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_hodnik_dan_od:
+    name: "Hodnik: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_hodnik_dan_od_vikend:
+    name: "Hodnik: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_hodnik_noc_od:
+    name: "Hodnik: noć od"
+    has_time: true
+    icon: mdi:weather-night
+  soba_kupaona_privremena_do:
+    name: "Kupaona: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_kupaona_dan_od:
+    name: "Kupaona: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_kupaona_dan_od_vikend:
+    name: "Kupaona: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_kupaona_noc_od:
+    name: "Kupaona: noć od"
+    has_time: true
+    icon: mdi:weather-night
+  soba_bedroom1_privremena_do:
+    name: "bedroom1: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_bedroom1_dan_od:
+    name: "bedroom1: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_bedroom1_dan_od_vikend:
+    name: "bedroom1: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_bedroom1_noc_od:
+    name: "bedroom1: noć od"
+    has_time: true
+    icon: mdi:weather-night
+  soba_bedroom2_privremena_do:
+    name: "bedroom2: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_bedroom2_dan_od:
+    name: "bedroom2: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_bedroom2_dan_od_vikend:
+    name: "bedroom2: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_bedroom2_noc_od:
+    name: "bedroom2: noć od"
+    has_time: true
+    icon: mdi:weather-night
+  soba_bedroom3_privremena_do:
+    name: "bedroom3: privremena do"
+    has_date: true
+    has_time: true
+    icon: mdi:timer-outline
+  soba_bedroom3_dan_od:
+    name: "bedroom3: dan od (radni dan)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_bedroom3_dan_od_vikend:
+    name: "bedroom3: dan od (vikend)"
+    has_time: true
+    icon: mdi:weather-sunset-up
+  soba_bedroom3_noc_od:
+    name: "bedroom3: noć od"
+    has_time: true
+    icon: mdi:weather-night
+climate:
+  - platform: generic_thermostat
+    name: "Soba Kuhinja"
+    unique_id: soba_kuhinja_termostat
+    heater: input_boolean.soba_kuhinja_grijac
+    target_sensor: sensor.soba_kuhinja_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+  - platform: generic_thermostat
+    name: "Soba Boravak"
+    unique_id: soba_boravak_termostat
+    heater: input_boolean.soba_boravak_grijac
+    target_sensor: sensor.soba_boravak_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+  - platform: generic_thermostat
+    name: "Soba Hodnik"
+    unique_id: soba_hodnik_termostat
+    heater: input_boolean.soba_hodnik_grijac
+    target_sensor: sensor.soba_hodnik_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+  - platform: generic_thermostat
+    name: "Soba Kupaona"
+    unique_id: soba_kupaona_termostat
+    heater: input_boolean.soba_kupaona_grijac
+    target_sensor: sensor.soba_kupaona_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+  - platform: generic_thermostat
+    name: "Soba bedroom1"
+    unique_id: soba_bedroom1_termostat
+    heater: input_boolean.soba_bedroom1_grijac
+    target_sensor: sensor.soba_bedroom1_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+  - platform: generic_thermostat
+    name: "Soba bedroom2"
+    unique_id: soba_bedroom2_termostat
+    heater: input_boolean.soba_bedroom2_grijac
+    target_sensor: sensor.soba_bedroom2_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+  - platform: generic_thermostat
+    name: "Soba bedroom3"
+    unique_id: soba_bedroom3_termostat
+    heater: input_boolean.soba_bedroom3_grijac
+    target_sensor: sensor.soba_bedroom3_temperatura
+    min_temp: 5
+    max_temp: 28
+    target_temp: 21
+    target_temp_step: 0.5
+    precision: 0.1
+    # 3.12.: termostat sam NE odlučuje (velike tolerancije) – grijač (= prikaz plamena/sata) prati
+    # binary_sensor.soba_<k>_trazi_toplinu (automatika sobe_termostat_prikaz), isto što i glava i „Grije zbog”.
+    cold_tolerance: 5
+    hot_tolerance: 5
+script:
+  # Privremena zadana sobe: minuta > 0 → vrijedi toliko; minuta = 0 → do promjene rasporeda; minuta < 0 → vrati na raspored.
+  # temp (neobavezno) → nova privremena zadana; bez temp ostaje trenutna zadana sobe.
+  soba_privremena:
+    alias: "Soba: privremena zadana"
+    icon: mdi:timer-sand
+    mode: queued
+    fields:
+      soba: {description: "ključ sobe (bedroom3, bedroom2, …)", example: "bedroom3"}
+      minuta: {description: "trajanje u minutama (0 = do rasporeda, -1 = vrati na raspored)", example: 60}
+      temp: {description: "zadana °C (neobavezno)", example: 22}
+      pomak: {description: "umjesto temp: trenutna zadana sobe + pomak (npr. 2 = toplije)", example: 2}
+    sequence:
+      - if: "{{ minuta | int(0) < 0 }}"
+        then:
+          - action: input_boolean.turn_off
+            target: {entity_id: "input_boolean.soba_{{ soba }}_privremena_aktivna"}
+          - action: input_datetime.set_datetime
+            target: {entity_id: "input_datetime.soba_{{ soba }}_privremena_do"}
+            data: {datetime: "2000-01-01 00:00:00"}
+        else:
+          - action: input_number.set_value
+            target: {entity_id: "input_number.soba_{{ soba }}_privremena"}
+            data:
+              value: >-
+                {% set z = states('sensor.soba_' ~ soba ~ '_zadana') | float(21) %}
+                {{ temp if temp is defined and temp | is_number else ([z + pomak | float, 28] | min) if pomak is defined and pomak | is_number else z }}
+          - action: input_datetime.set_datetime
+            target: {entity_id: "input_datetime.soba_{{ soba }}_privremena_do"}
+            data:
+              datetime: >-
+                {{ (now() + timedelta(minutes=minuta | int)).strftime('%Y-%m-%d %H:%M:%S') if minuta | int(0) > 0 else '2000-01-01 00:00:00' }}
+          - action: input_boolean.turn_on
+            target: {entity_id: "input_boolean.soba_{{ soba }}_privremena_aktivna"}
+  # 3.12.: glava sama prepozna otvoren prozor (nagli pad) i zatvori ventil; ponekad ne pusti ni sat nakon zatvaranja.
+  # Isključi pa uključi detekciju prozora na glavama sobe → glava odmah nastavi normalno (detekcija ostaje uključena).
+  soba_ponisti_prozor:
+    alias: "Soba: poništi otvoren prozor na glavi"
+    icon: mdi:window-closed-variant
+    mode: queued
+    fields:
+      soba: {description: "ključ sobe (bedroom3, bedroom2, …)", example: "bedroom3"}
+      razlog: {description: "za zapis (neobavezno)", example: "ručno"}
+    sequence:
+      - variables:
+          sklopke: >-
+            {{ states.switch | selectattr('entity_id', 'match', 'switch\\.glava_' ~ soba ~ '(_.*)?_open_window$')
+               | map(attribute='entity_id') | list }}
+      # 7.12.: poništi i HA detekciju prozora iz senzora (binary_sensor.soba_<k>_prozor_senzor)
+      - event: sobe_prozor_ponisti
+        event_data: {soba: "{{ soba }}"}
+      - action: logbook.log
+        data:
+          name: "Sobe"
+          message: "{{ soba }}: poništen otvoren prozor ({{ razlog | default('ručno') }})"
+      - condition: "{{ sklopke | length > 0 }}"
+      - action: switch.turn_off
+        target: {entity_id: "{{ sklopke }}"}
+      - delay: "00:00:05"
+      - action: switch.turn_on
+        target: {entity_id: "{{ sklopke }}"}
+template:
+  - sensor:
+      - name: "Soba Kuhinja temperatura"
+        unique_id: soba_kuhinja_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_kuhinja_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_kuhinja'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_kuhinja_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['Kuhinja'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_kuhinja'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_kuhinja_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['Kuhinja'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_kuhinja'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_kuhinja_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba Kuhinja zadana"
+        unique_id: soba_kuhinja_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_kuhinja_dan', 'on') else '_noc' %}
+          {% set r = states('input_number.ot_zadana_kuhinja' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_kuhinja', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_kuhinja_privremena_aktivna', 'on') %}{{ states('input_number.soba_kuhinja_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_kuhinja_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_kuhinja_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_kuhinja_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_kuhinja_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_kuhinja_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_kuhinja_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_kuhinja_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_kuhinja_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_kuhinja_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_kuhinja_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_kuhinja') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_kuhinja_noc') | float(18) }}° od {{ no }}
+      - name: "Soba Boravak temperatura"
+        unique_id: soba_boravak_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_boravak_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_boravak_jji', 'climate.glava_boravak_zjz'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_boravak_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['Dnevni boravak (termostat)', 'Dnevni boravak – radijator JJI', 'Dnevni boravak – radijator ZJZ'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_boravak_jji', 'climate.glava_boravak_zjz'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_boravak_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['Dnevni boravak (termostat)', 'Dnevni boravak – radijator JJI', 'Dnevni boravak – radijator ZJZ'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_boravak_jji', 'climate.glava_boravak_zjz'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_boravak_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba Boravak zadana"
+        unique_id: soba_boravak_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_boravak_dan', 'on') else '_noc' %}
+          {% set r = states('input_number.ot_zadana_boravak' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_boravak', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_boravak_privremena_aktivna', 'on') %}{{ states('input_number.soba_boravak_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_boravak_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_boravak_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_boravak_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_boravak_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_boravak_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_boravak_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_boravak_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_boravak_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_boravak_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_boravak_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_boravak') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_boravak_noc') | float(18) }}° od {{ no }}
+      - name: "Soba Hodnik temperatura"
+        unique_id: soba_hodnik_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_hodnik_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_hodnik'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_hodnik_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['Hodnik 1b'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_hodnik'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_hodnik_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['Hodnik 1b'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_hodnik'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_hodnik_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba Hodnik zadana"
+        unique_id: soba_hodnik_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_hodnik_dan', 'on') else '_noc' %}
+          {% set r = states('input_number.ot_zadana_hodnik' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_hodnik', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_hodnik_privremena_aktivna', 'on') %}{{ states('input_number.soba_hodnik_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_hodnik_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_hodnik_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_hodnik_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_hodnik_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_hodnik_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_hodnik_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_hodnik_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_hodnik_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_hodnik_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_hodnik_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_hodnik') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_hodnik_noc') | float(18) }}° od {{ no }}
+      - name: "Soba Kupaona temperatura"
+        unique_id: soba_kupaona_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_kupaona_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_kupaona'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_kupaona_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['Kupaona'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_kupaona'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_kupaona_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['Kupaona'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_kupaona'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_kupaona_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba Kupaona zadana"
+        unique_id: soba_kupaona_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_kupaona_dan', 'on') else '_noc' %} {% set n = '_vecer' if n == '' and now() >= today_at(states('input_datetime.ot_kupaona_vecer_od')) else n %}
+          {% set r = states('input_number.ot_zadana_kupaona' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_kupaona', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_kupaona_privremena_aktivna', 'on') %}{{ states('input_number.soba_kupaona_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_kupaona_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_kupaona_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_kupaona_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_kupaona_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_kupaona_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_kupaona_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_kupaona_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_kupaona_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_kupaona_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_kupaona_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_kupaona') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_kupaona_noc') | float(18) }}° od {{ no }}{{ ' · od ' ~ states('input_datetime.ot_kupaona_vecer_od')[:5] ~ ' ' ~ states('input_number.ot_zadana_kupaona_vecer') ~ '°' }}
+      - name: "Soba bedroom1 temperatura"
+        unique_id: soba_bedroom1_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_bedroom1_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_bedroom1'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_bedroom1_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['bedroom1'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_bedroom1'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_bedroom1_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['bedroom1'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_bedroom1'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_bedroom1_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba bedroom1 zadana"
+        unique_id: soba_bedroom1_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_bedroom1_dan', 'on') else '_noc' %}
+          {% set r = states('input_number.ot_zadana_bedroom1' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_bedroom1', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_bedroom1_privremena_aktivna', 'on') %}{{ states('input_number.soba_bedroom1_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_bedroom1_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_bedroom1_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_bedroom1_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_bedroom1_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_bedroom1_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_bedroom1_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_bedroom1_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_bedroom1_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_bedroom1_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_bedroom1_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_bedroom1') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_bedroom1_noc') | float(18) }}° od {{ no }}
+      - name: "Soba bedroom2 temperatura"
+        unique_id: soba_bedroom2_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_bedroom2_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_bedroom2'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_bedroom2_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['bedroom2'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_bedroom2'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_bedroom2_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['bedroom2'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_bedroom2'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_bedroom2_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba bedroom2 zadana"
+        unique_id: soba_bedroom2_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_bedroom2_dan', 'on') else '_noc' %}
+          {% set r = states('input_number.ot_zadana_bedroom2' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_bedroom2', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_bedroom2_privremena_aktivna', 'on') %}{{ states('input_number.soba_bedroom2_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_bedroom2_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_bedroom2_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_bedroom2_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_bedroom2_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_bedroom2_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_bedroom2_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_bedroom2_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_bedroom2_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_bedroom2_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_bedroom2_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_bedroom2') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_bedroom2_noc') | float(18) }}° od {{ no }}
+      - name: "Soba bedroom3 temperatura"
+        unique_id: soba_bedroom3_temperatura
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set s = states('sensor.senzor_bedroom3_temperature') | float(none) %}
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_bedroom3'] %}{% set x = state_attr(e, 'current_temperature') %}{% if x is number %}{% set g.v = g.v + [x] %}{% endif %}{% endfor %}
+          {% if s is not none %}{{ (s + states('input_number.soba_bedroom3_korekcija') | float(0)) | round(2) }}
+          {% elif g.v | length > 0 %}{{ (g.v | sum / g.v | length) | round(2) }}
+          {% elif states('input_select.ot_mjerac_soba') in ['bedroom3'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300 %}{{ states('sensor.mjerac_cijevi_soba') | float | round(2) }}{% endif %}
+        availability: >-
+          {% set g = namespace(v=[]) %}
+          {% for e in ['climate.glava_bedroom3'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+          {{ states('sensor.senzor_bedroom3_temperature') | is_number or g.v | length > 0 or (states('input_select.ot_mjerac_soba') in ['bedroom3'] and states('sensor.mjerac_cijevi_soba') | is_number and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(now()) | as_local)).total_seconds() > 300) }}
+        attributes:
+          izvor: >-
+            {% set g = namespace(v=[]) %}
+            {% for e in ['climate.glava_bedroom3'] %}{% if state_attr(e, 'current_temperature') is number %}{% set g.v = g.v + [1] %}{% endif %}{% endfor %}
+            {{ 'senzor' if states('sensor.senzor_bedroom3_temperature') | is_number else 'glava' if g.v | length > 0 else 'mjerač' }}
+      - name: "Soba bedroom3 zadana"
+        unique_id: soba_bedroom3_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set n = '' if is_state('binary_sensor.soba_bedroom3_dan', 'on') else '_noc' %}
+          {% set r = states('input_number.ot_zadana_bedroom3' ~ n) | float(18 if n == '_noc' else 21) %}
+          {# 14.12.: model kuće – jutarnji cilj (npr. 20) do ciljnog vremena (06:00 / vikend 07:00) #}
+          {% set zj = state_attr('sensor.model_soba_bedroom3', 'zadana_jutro') %}
+          {% set r = [r, zj] | min if n == '' and zj is number and is_state('input_boolean.model_upravlja', 'on') else r %}
+          {% set m = states('input_select.kuca_nacin') %}
+          {% if is_state('input_boolean.soba_bedroom3_privremena_aktivna', 'on') %}{{ states('input_number.soba_bedroom3_privremena') | float(21) }}
+          {% elif m == 'Odmor' %}{{ states('input_number.kuca_odmor_temp') | float(12) }}
+          {% elif m == 'Nitko doma' %}{{ [r, states('input_number.kuca_nitko_doma_temp') | float(17)] | min }}
+          {% else %}{{ r }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.soba_bedroom3_privremena_aktivna', 'on') }}"
+          izvor: >-
+            {% set n = 'dan' if is_state('binary_sensor.soba_bedroom3_dan', 'on') else 'noć' %}{% set m = states('input_select.kuca_nacin') %}
+            {% if is_state('input_boolean.soba_bedroom3_privremena_aktivna', 'on') %}privremena
+            {% elif m == 'Odmor' %}odmor{% elif m == 'Nitko doma' %}nitko doma{% else %}{{ n }}{% endif %}
+          do: >-
+            {% set d = states('input_datetime.soba_bedroom3_privremena_do') | as_datetime(none) %}
+            {% if is_state('input_boolean.soba_bedroom3_privremena_aktivna', 'on') and d is not none and d.year > 2001 %}{{ d.strftime('%H:%M') }}{% elif is_state('input_boolean.soba_bedroom3_privremena_aktivna', 'on') %}promjene rasporeda{% endif %}
+          raspored: >-
+            {% set v = is_state('input_boolean.soba_bedroom3_vlastiti_raspored', 'on') %}
+            {% set od = states('input_datetime.soba_bedroom3_dan_od' if v else 'input_datetime.ot_dan_od')[:5] %}
+            {% set ov = states('input_datetime.soba_bedroom3_dan_od_vikend')[:5] %}
+            {% set no = states('input_datetime.soba_bedroom3_noc_od' if v else 'input_datetime.ot_dan_do')[:5] %}
+            dan {{ states('input_number.ot_zadana_bedroom3') | float(21) }}° od {{ od }}{{ ' (vikend ' ~ ov ~ ')' if v and ov != od else '' }} · noć {{ states('input_number.ot_zadana_bedroom3_noc') | float(18) }}° od {{ no }}
+      # Manjak = zadana − soba najhladnije sobe (od onih koje utječu na kotao). Pozitivno = netko je ispod zadane.
+      - name: "Sobe najveći manjak"
+        unique_id: sobe_najveci_manjak
+        unit_of_measurement: K
+        icon: mdi:thermometer-alert
+        state: >-
+          {% set r = namespace(m=none, s='', z=21) %}
+          {% if is_state('input_boolean.soba_kuhinja_vodi', 'on') and not is_state('climate.soba_kuhinja', 'off') and not is_state('binary_sensor.soba_kuhinja_prozor_senzor', 'on') and states('sensor.soba_kuhinja_temperatura') | is_number and states('sensor.soba_kuhinja_zadana') | is_number %}{% set d = states('sensor.soba_kuhinja_zadana') | float - states('sensor.soba_kuhinja_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Kuhinja' %}{% set r.z = states('sensor.soba_kuhinja_zadana') | float %}{% endif %}{% endif %}
+          {% if is_state('input_boolean.soba_boravak_vodi', 'on') and not is_state('climate.soba_boravak', 'off') and not is_state('binary_sensor.soba_boravak_prozor_senzor', 'on') and states('sensor.soba_boravak_temperatura') | is_number and states('sensor.soba_boravak_zadana') | is_number %}{% set d = states('sensor.soba_boravak_zadana') | float - states('sensor.soba_boravak_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Boravak' %}{% set r.z = states('sensor.soba_boravak_zadana') | float %}{% endif %}{% endif %}
+          {% if is_state('input_boolean.soba_hodnik_vodi', 'on') and not is_state('climate.soba_hodnik', 'off') and not is_state('binary_sensor.soba_hodnik_prozor_senzor', 'on') and states('sensor.soba_hodnik_temperatura') | is_number and states('sensor.soba_hodnik_zadana') | is_number %}{% set d = states('sensor.soba_hodnik_zadana') | float - states('sensor.soba_hodnik_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Hodnik' %}{% set r.z = states('sensor.soba_hodnik_zadana') | float %}{% endif %}{% endif %}
+          {% if is_state('input_boolean.soba_kupaona_vodi', 'on') and not is_state('climate.soba_kupaona', 'off') and not is_state('binary_sensor.soba_kupaona_prozor_senzor', 'on') and states('sensor.soba_kupaona_temperatura') | is_number and states('sensor.soba_kupaona_zadana') | is_number %}{% set d = states('sensor.soba_kupaona_zadana') | float - states('sensor.soba_kupaona_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Kupaona' %}{% set r.z = states('sensor.soba_kupaona_zadana') | float %}{% endif %}{% endif %}
+          {% if is_state('input_boolean.soba_bedroom1_vodi', 'on') and not is_state('climate.soba_bedroom1', 'off') and not is_state('binary_sensor.soba_bedroom1_prozor_senzor', 'on') and states('sensor.soba_bedroom1_temperatura') | is_number and states('sensor.soba_bedroom1_zadana') | is_number %}{% set d = states('sensor.soba_bedroom1_zadana') | float - states('sensor.soba_bedroom1_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'bedroom1' %}{% set r.z = states('sensor.soba_bedroom1_zadana') | float %}{% endif %}{% endif %}
+          {% if is_state('input_boolean.soba_bedroom2_vodi', 'on') and not is_state('climate.soba_bedroom2', 'off') and not is_state('binary_sensor.soba_bedroom2_prozor_senzor', 'on') and states('sensor.soba_bedroom2_temperatura') | is_number and states('sensor.soba_bedroom2_zadana') | is_number %}{% set d = states('sensor.soba_bedroom2_zadana') | float - states('sensor.soba_bedroom2_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'bedroom2' %}{% set r.z = states('sensor.soba_bedroom2_zadana') | float %}{% endif %}{% endif %}
+          {% if is_state('input_boolean.soba_bedroom3_vodi', 'on') and not is_state('climate.soba_bedroom3', 'off') and not is_state('binary_sensor.soba_bedroom3_prozor_senzor', 'on') and states('sensor.soba_bedroom3_temperatura') | is_number and states('sensor.soba_bedroom3_zadana') | is_number %}{% set d = states('sensor.soba_bedroom3_zadana') | float - states('sensor.soba_bedroom3_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'bedroom3' %}{% set r.z = states('sensor.soba_bedroom3_zadana') | float %}{% endif %}{% endif %}
+          {{ r.m | round(2) if r.m is not none else none }}
+        availability: "{{ ((1 if is_state('input_boolean.soba_kuhinja_vodi', 'on') and states('sensor.soba_kuhinja_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_boravak_vodi', 'on') and states('sensor.soba_boravak_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_hodnik_vodi', 'on') and states('sensor.soba_hodnik_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_kupaona_vodi', 'on') and states('sensor.soba_kupaona_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_bedroom1_vodi', 'on') and states('sensor.soba_bedroom1_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_bedroom2_vodi', 'on') and states('sensor.soba_bedroom2_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_bedroom3_vodi', 'on') and states('sensor.soba_bedroom3_temperatura') | is_number else 0)) > 0 }}"
+        attributes:
+          soba: >-
+            {% set r = namespace(m=none, s='') %}
+            {% if is_state('input_boolean.soba_kuhinja_vodi', 'on') and not is_state('climate.soba_kuhinja', 'off') and not is_state('binary_sensor.soba_kuhinja_prozor_senzor', 'on') and states('sensor.soba_kuhinja_temperatura') | is_number and states('sensor.soba_kuhinja_zadana') | is_number %}{% set d = states('sensor.soba_kuhinja_zadana') | float - states('sensor.soba_kuhinja_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Kuhinja' %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_boravak_vodi', 'on') and not is_state('climate.soba_boravak', 'off') and not is_state('binary_sensor.soba_boravak_prozor_senzor', 'on') and states('sensor.soba_boravak_temperatura') | is_number and states('sensor.soba_boravak_zadana') | is_number %}{% set d = states('sensor.soba_boravak_zadana') | float - states('sensor.soba_boravak_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Boravak' %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_hodnik_vodi', 'on') and not is_state('climate.soba_hodnik', 'off') and not is_state('binary_sensor.soba_hodnik_prozor_senzor', 'on') and states('sensor.soba_hodnik_temperatura') | is_number and states('sensor.soba_hodnik_zadana') | is_number %}{% set d = states('sensor.soba_hodnik_zadana') | float - states('sensor.soba_hodnik_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Hodnik' %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_kupaona_vodi', 'on') and not is_state('climate.soba_kupaona', 'off') and not is_state('binary_sensor.soba_kupaona_prozor_senzor', 'on') and states('sensor.soba_kupaona_temperatura') | is_number and states('sensor.soba_kupaona_zadana') | is_number %}{% set d = states('sensor.soba_kupaona_zadana') | float - states('sensor.soba_kupaona_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'Kupaona' %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_bedroom1_vodi', 'on') and not is_state('climate.soba_bedroom1', 'off') and not is_state('binary_sensor.soba_bedroom1_prozor_senzor', 'on') and states('sensor.soba_bedroom1_temperatura') | is_number and states('sensor.soba_bedroom1_zadana') | is_number %}{% set d = states('sensor.soba_bedroom1_zadana') | float - states('sensor.soba_bedroom1_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'bedroom1' %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_bedroom2_vodi', 'on') and not is_state('climate.soba_bedroom2', 'off') and not is_state('binary_sensor.soba_bedroom2_prozor_senzor', 'on') and states('sensor.soba_bedroom2_temperatura') | is_number and states('sensor.soba_bedroom2_zadana') | is_number %}{% set d = states('sensor.soba_bedroom2_zadana') | float - states('sensor.soba_bedroom2_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'bedroom2' %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_bedroom3_vodi', 'on') and not is_state('climate.soba_bedroom3', 'off') and not is_state('binary_sensor.soba_bedroom3_prozor_senzor', 'on') and states('sensor.soba_bedroom3_temperatura') | is_number and states('sensor.soba_bedroom3_zadana') | is_number %}{% set d = states('sensor.soba_bedroom3_zadana') | float - states('sensor.soba_bedroom3_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.s = 'bedroom3' %}{% endif %}{% endif %}
+            {{ r.s }}
+          zadana: >-
+            {% set r = namespace(m=none, z=21) %}
+            {% if is_state('input_boolean.soba_kuhinja_vodi', 'on') and not is_state('climate.soba_kuhinja', 'off') and not is_state('binary_sensor.soba_kuhinja_prozor_senzor', 'on') and states('sensor.soba_kuhinja_temperatura') | is_number and states('sensor.soba_kuhinja_zadana') | is_number %}{% set d = states('sensor.soba_kuhinja_zadana') | float - states('sensor.soba_kuhinja_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_kuhinja_zadana') | float %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_boravak_vodi', 'on') and not is_state('climate.soba_boravak', 'off') and not is_state('binary_sensor.soba_boravak_prozor_senzor', 'on') and states('sensor.soba_boravak_temperatura') | is_number and states('sensor.soba_boravak_zadana') | is_number %}{% set d = states('sensor.soba_boravak_zadana') | float - states('sensor.soba_boravak_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_boravak_zadana') | float %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_hodnik_vodi', 'on') and not is_state('climate.soba_hodnik', 'off') and not is_state('binary_sensor.soba_hodnik_prozor_senzor', 'on') and states('sensor.soba_hodnik_temperatura') | is_number and states('sensor.soba_hodnik_zadana') | is_number %}{% set d = states('sensor.soba_hodnik_zadana') | float - states('sensor.soba_hodnik_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_hodnik_zadana') | float %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_kupaona_vodi', 'on') and not is_state('climate.soba_kupaona', 'off') and not is_state('binary_sensor.soba_kupaona_prozor_senzor', 'on') and states('sensor.soba_kupaona_temperatura') | is_number and states('sensor.soba_kupaona_zadana') | is_number %}{% set d = states('sensor.soba_kupaona_zadana') | float - states('sensor.soba_kupaona_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_kupaona_zadana') | float %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_bedroom1_vodi', 'on') and not is_state('climate.soba_bedroom1', 'off') and not is_state('binary_sensor.soba_bedroom1_prozor_senzor', 'on') and states('sensor.soba_bedroom1_temperatura') | is_number and states('sensor.soba_bedroom1_zadana') | is_number %}{% set d = states('sensor.soba_bedroom1_zadana') | float - states('sensor.soba_bedroom1_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_bedroom1_zadana') | float %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_bedroom2_vodi', 'on') and not is_state('climate.soba_bedroom2', 'off') and not is_state('binary_sensor.soba_bedroom2_prozor_senzor', 'on') and states('sensor.soba_bedroom2_temperatura') | is_number and states('sensor.soba_bedroom2_zadana') | is_number %}{% set d = states('sensor.soba_bedroom2_zadana') | float - states('sensor.soba_bedroom2_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_bedroom2_zadana') | float %}{% endif %}{% endif %}
+            {% if is_state('input_boolean.soba_bedroom3_vodi', 'on') and not is_state('climate.soba_bedroom3', 'off') and not is_state('binary_sensor.soba_bedroom3_prozor_senzor', 'on') and states('sensor.soba_bedroom3_temperatura') | is_number and states('sensor.soba_bedroom3_zadana') | is_number %}{% set d = states('sensor.soba_bedroom3_zadana') | float - states('sensor.soba_bedroom3_temperatura') | float %}{% if r.m is none or d > r.m %}{% set r.m = d %}{% set r.z = states('sensor.soba_bedroom3_zadana') | float %}{% endif %}{% endif %}
+            {{ r.z }}
+  - binary_sensor:
+      # Kuhinja: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba Kuhinja dan"
+        unique_id: soba_kuhinja_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_kuhinja', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_kuhinja_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_kuhinja_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_kuhinja_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_kuhinja_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # Kuhinja traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_kuhinja_zadrzi).
+      - name: "Soba Kuhinja traži toplinu"
+        unique_id: soba_kuhinja_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_kuhinja_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_kuhinja_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_kuhinja']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_kuhinja', 'off') or is_state('binary_sensor.soba_kuhinja_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_kuhinja_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_kuhinja_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba Kuhinja prozor otvoren"
+        unique_id: soba_kuhinja_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_kuhinja_open_window_detected', 'on') or is_state('binary_sensor.soba_kuhinja_prozor_senzor', 'on') }}"
+      # Boravak: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba Boravak dan"
+        unique_id: soba_boravak_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_boravak', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_boravak_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_boravak_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_boravak_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_boravak_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # Boravak traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_boravak_zadrzi).
+      - name: "Soba Boravak traži toplinu"
+        unique_id: soba_boravak_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_boravak_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_boravak_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_boravak_jji', 'climate.glava_boravak_zjz']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_boravak', 'off') or is_state('binary_sensor.soba_boravak_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_boravak_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_boravak_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba Boravak prozor otvoren"
+        unique_id: soba_boravak_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_boravak_jji_open_window_detected', 'on') or is_state('binary_sensor.glava_boravak_zjz_open_window_detected', 'on') or is_state('binary_sensor.soba_boravak_prozor_senzor', 'on') }}"
+      # Hodnik: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba Hodnik dan"
+        unique_id: soba_hodnik_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_hodnik', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_hodnik_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_hodnik_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_hodnik_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_hodnik_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # Hodnik traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_hodnik_zadrzi).
+      - name: "Soba Hodnik traži toplinu"
+        unique_id: soba_hodnik_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_hodnik_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_hodnik_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_hodnik']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_hodnik', 'off') or is_state('binary_sensor.soba_hodnik_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_hodnik_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_hodnik_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba Hodnik prozor otvoren"
+        unique_id: soba_hodnik_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_hodnik_open_window_detected', 'on') or is_state('binary_sensor.soba_hodnik_prozor_senzor', 'on') }}"
+      # Kupaona: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba Kupaona dan"
+        unique_id: soba_kupaona_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_kupaona', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_kupaona_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_kupaona_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_kupaona_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_kupaona_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # Kupaona traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_kupaona_zadrzi).
+      - name: "Soba Kupaona traži toplinu"
+        unique_id: soba_kupaona_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_kupaona_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_kupaona_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_kupaona']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_kupaona', 'off') or is_state('binary_sensor.soba_kupaona_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_kupaona_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_kupaona_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba Kupaona prozor otvoren"
+        unique_id: soba_kupaona_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_kupaona_open_window_detected', 'on') or is_state('binary_sensor.soba_kupaona_prozor_senzor', 'on') }}"
+      # bedroom1: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba bedroom1 dan"
+        unique_id: soba_bedroom1_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_bedroom1', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_bedroom1_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_bedroom1_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_bedroom1_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_bedroom1_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # bedroom1 traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_bedroom1_zadrzi).
+      - name: "Soba bedroom1 traži toplinu"
+        unique_id: soba_bedroom1_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_bedroom1_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_bedroom1_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_bedroom1']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_bedroom1', 'off') or is_state('binary_sensor.soba_bedroom1_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_bedroom1_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_bedroom1_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba bedroom1 prozor otvoren"
+        unique_id: soba_bedroom1_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_bedroom1_open_window_detected', 'on') or is_state('binary_sensor.soba_bedroom1_prozor_senzor', 'on') }}"
+      # bedroom2: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba bedroom2 dan"
+        unique_id: soba_bedroom2_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_bedroom2', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_bedroom2_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_bedroom2_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_bedroom2_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_bedroom2_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # bedroom2 traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_bedroom2_zadrzi).
+      - name: "Soba bedroom2 traži toplinu"
+        unique_id: soba_bedroom2_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_bedroom2_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_bedroom2_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_bedroom2']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_bedroom2', 'off') or is_state('binary_sensor.soba_bedroom2_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_bedroom2_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_bedroom2_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba bedroom2 prozor otvoren"
+        unique_id: soba_bedroom2_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_bedroom2_open_window_detected', 'on') or is_state('binary_sensor.soba_bedroom2_prozor_senzor', 'on') }}"
+      # bedroom3: dan po svom rasporedu (ako je uključen vlastiti raspored), inače zajednički dan/noć.
+      - name: "Soba bedroom3 dan"
+        unique_id: soba_bedroom3_dan
+        icon: mdi:weather-sunny
+        # 13.12.: model kuće upravlja → dan počinje optimalnim startom (sensor.model_soba_<k>, atribut dan)
+        state: >-
+          {% set md = state_attr('sensor.model_soba_bedroom3', 'dan') %}
+          {% if is_state('input_boolean.model_upravlja', 'on') and md is boolean %}{{ md }}
+          {% elif is_state('input_boolean.soba_bedroom3_vlastiti_raspored', 'on') %}
+          {% set od = states('input_datetime.soba_bedroom3_dan_od_vikend' if now().weekday() >= 5 else 'input_datetime.soba_bedroom3_dan_od') %}
+          {{ today_at(od) <= now() < today_at(states('input_datetime.soba_bedroom3_noc_od')) }}
+          {% else %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}{% endif %}
+      # bedroom3 traži toplinu: soba < zadana − histereza_otvori → da; > zadana + histereza_zatvori → ne; između zadrži.
+      # 3.12.: u načinu „Glave same” (i glava dostupna) traži = glava javlja da grije (glava i kotao misle isto),
+      # osim dok zadnja glava drži otvoreno do kraja naknadnog rada pumpe (soba_bedroom3_zadrzi).
+      - name: "Soba bedroom3 traži toplinu"
+        unique_id: soba_bedroom3_trazi
+        device_class: heat
+        state: >-
+          {% set t = states('sensor.soba_bedroom3_temperatura') | float(none) %}
+          {% set z = states('sensor.soba_bedroom3_zadana') | float(none) %}
+          {% set gl = expand(['climate.glava_bedroom3']) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+          {% if t is none or z is none or is_state('climate.soba_bedroom3', 'off') or is_state('binary_sensor.soba_bedroom3_prozor_senzor', 'on') %}false
+          {% elif gl and is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') %}{{ (gl | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0) and not is_state('input_boolean.soba_bedroom3_zadrzi', 'on') }}
+          {% elif t < z - states('input_number.glave_histereza_otvori') | float(0.3) %}true
+          {% elif t > z + states('input_number.glave_histereza_zatvori') | float(0.2) %}false
+          {% else %}{{ is_state('binary_sensor.soba_bedroom3_trazi_toplinu', 'on') }}{% endif %}
+      # 3.12.: glava u sobi javlja otvoren prozor (ventil zatvoren dok traje); 7.12. ili HA iz senzora sobe
+      - name: "Soba bedroom3 prozor otvoren"
+        unique_id: soba_bedroom3_prozor
+        device_class: window
+        state: "{{ is_state('binary_sensor.glava_bedroom3_open_window_detected', 'on') or is_state('binary_sensor.soba_bedroom3_prozor_senzor', 'on') }}"
+      - name: "Sobe traže toplinu"
+        unique_id: sobe_trazi_toplinu
+        device_class: heat
+        # 3.12. (korisnik, protiv šuma): kad HA upravlja glavama, kotao (pumpa, plamen) kreće tek 90 s nakon što soba
+        # zatraži – glava se prvo otvori do kraja. Kad druge sobe već griju, stanje je već „on” pa nema čekanja.
+        # 14.12.: bez čekanja i kad plamen gori ili pumpa već vrti krug grijanja (ESP stanja preživljavaju restart HA /
+        # reload predložaka; voda već teče, čekanje ne pomaže protiv šuma) – inače restart usred gorenja ugasi plamen
+        # (90 s „nitko ne traži” → naknadni rad + 10 min pauze).
+        delay_on: "{{ '00:00:00' if is_state('input_select.sobe_glave_nacin', 'HA ne dira glave') or is_state('binary_sensor.grijanje_kotao_plamen', 'on') or is_state('binary_sensor.grijanje_kotao_grijanje_radi', 'on') else '00:01:30' }}"
+        state: "{{ (is_state('input_boolean.soba_kuhinja_vodi', 'on') and is_state('binary_sensor.soba_kuhinja_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_kuhinja_prozor_senzor', 'on')) or (is_state('input_boolean.soba_boravak_vodi', 'on') and is_state('binary_sensor.soba_boravak_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_boravak_prozor_senzor', 'on')) or (is_state('input_boolean.soba_hodnik_vodi', 'on') and is_state('binary_sensor.soba_hodnik_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_hodnik_prozor_senzor', 'on')) or (is_state('input_boolean.soba_kupaona_vodi', 'on') and is_state('binary_sensor.soba_kupaona_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_kupaona_prozor_senzor', 'on')) or (is_state('input_boolean.soba_bedroom1_vodi', 'on') and is_state('binary_sensor.soba_bedroom1_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_bedroom1_prozor_senzor', 'on')) or (is_state('input_boolean.soba_bedroom2_vodi', 'on') and is_state('binary_sensor.soba_bedroom2_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_bedroom2_prozor_senzor', 'on')) or (is_state('input_boolean.soba_bedroom3_vodi', 'on') and is_state('binary_sensor.soba_bedroom3_trazi_toplinu', 'on') and not is_state('binary_sensor.soba_bedroom3_prozor_senzor', 'on')) }}"
+      # Sobe vode kotao: prekidač ON i bar jedna soba (koja utječe na kotao) ima temperaturu. Inače vodi mjerač / krivulja.
+      - name: "Sobe vode kotao"
+        unique_id: sobe_vode
+        icon: mdi:home-thermometer
+        state: "{{ is_state('input_boolean.sobe_vode_kotao', 'on') and ((1 if is_state('input_boolean.soba_kuhinja_vodi', 'on') and states('sensor.soba_kuhinja_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_boravak_vodi', 'on') and states('sensor.soba_boravak_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_hodnik_vodi', 'on') and states('sensor.soba_hodnik_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_kupaona_vodi', 'on') and states('sensor.soba_kupaona_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_bedroom1_vodi', 'on') and states('sensor.soba_bedroom1_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_bedroom2_vodi', 'on') and states('sensor.soba_bedroom2_temperatura') | is_number else 0) + (1 if is_state('input_boolean.soba_bedroom3_vodi', 'on') and states('sensor.soba_bedroom3_temperatura') | is_number else 0)) > 0 }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_kuhinja_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "kuhinja"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_kuhinja_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (false and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_kuhinja', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba Kuhinja prozor (senzor)"
+        unique_id: soba_kuhinja_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_boravak_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "boravak"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_boravak_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (true and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_boravak', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba Boravak prozor (senzor)"
+        unique_id: soba_boravak_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_hodnik_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "hodnik"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_hodnik_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (true and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_hodnik', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba Hodnik prozor (senzor)"
+        unique_id: soba_hodnik_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_kupaona_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "kupaona"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_kupaona_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (false and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_kupaona', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba Kupaona prozor (senzor)"
+        unique_id: soba_kupaona_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_bedroom1_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "bedroom1"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_bedroom1_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (true and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_bedroom1', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba bedroom1 prozor (senzor)"
+        unique_id: soba_bedroom1_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_bedroom2_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "bedroom2"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_bedroom2_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (true and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_bedroom2', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba bedroom2 prozor (senzor)"
+        unique_id: soba_bedroom2_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+  - trigger:
+      - trigger: state
+        entity_id: sensor.soba_bedroom3_temperatura
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: event
+        event_type: sobe_prozor_ponisti
+        event_data: {soba: "bedroom3"}
+    action:
+      - variables:
+          ts: "{{ now().timestamp() | round(0) }}"
+          t: "{{ states('sensor.soba_bedroom3_temperatura') | float(none) }}"
+          ponisti: "{{ trigger.platform == 'event' }}"
+          stari: >-
+            {{ this.attributes.povijest if this is defined and this.attributes is defined
+               and this.attributes.povijest is defined and this.attributes.povijest is list else [] }}
+          novi: >-
+            {% set n = namespace(v=[]) %}
+            {% if not ponisti %}{% for p in stari %}{% if ts - p[0] <= 900 %}{% set n.v = n.v + [p] %}{% endif %}{% endfor %}
+            {% if t is not none and trigger.platform == 'state' %}{% set n.v = n.v + [[ts, t]] %}{% endif %}{% endif %}
+            {{ n.v }}
+          mx10: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 600 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          mx5: >-
+            {% set m = namespace(v=t) %}
+            {% for p in novi %}{% if ts - p[0] <= 300 and (m.v is none or p[1] > m.v) %}{% set m.v = p[1] %}{% endif %}{% endfor %}
+            {{ m.v }}
+          bilo: "{{ this is defined and this.state == 'on' }}"
+          od: "{{ this.attributes.od | float(0) if bilo and this.attributes.od is defined else 0 }}"
+          otvoren: >-
+            {% if ponisti or t is none %}false
+            {% elif not bilo %}{{ (mx10 is not none and mx10 - t >= 0.6) or (true and is_state('input_boolean.model_upravlja', 'on')
+                                  and state_attr('sensor.model_soba_bedroom3', 'prozor') == true) }}
+            {% elif ts - od > 3600 %}false
+            {% elif ts - od < 1200 %}true
+            {% else %}{{ mx5 is not none and mx5 - t >= 0.1 }}{% endif %}
+    binary_sensor:
+      - name: "Soba bedroom3 prozor (senzor)"
+        unique_id: soba_bedroom3_prozor_senzor
+        device_class: window
+        state: "{{ otvoren }}"
+        attributes:
+          povijest: "{{ novi }}"
+          od: "{{ (od if bilo else ts) if otvoren else none }}"
+          pad_10min: "{{ (mx10 - t) | round(2) if mx10 is not none and t is not none else none }}"
+automation:
+  # 7.12.: zapis HA detekcije prozora iz senzora sobe
+  - id: sobe_prozor_senzor_zapis
+    alias: "Sobe: zapis otvorenog prozora (senzor sobe)"
+    mode: queued
+    trigger:
+      - trigger: state
+        entity_id:
+          - binary_sensor.soba_kuhinja_prozor_senzor
+          - binary_sensor.soba_boravak_prozor_senzor
+          - binary_sensor.soba_hodnik_prozor_senzor
+          - binary_sensor.soba_kupaona_prozor_senzor
+          - binary_sensor.soba_bedroom1_prozor_senzor
+          - binary_sensor.soba_bedroom2_prozor_senzor
+          - binary_sensor.soba_bedroom3_prozor_senzor
+        from: ["on", "off"]
+        to: ["on", "off"]
+    action:
+      - action: logbook.log
+        data:
+          name: "Sobe"
+          message: >-
+            {% set k = trigger.entity_id.split('.')[1] | replace('soba_', '') | replace('_prozor_senzor', '') %}
+            {{ k }}: {{ 'otvoren prozor (senzor, pad ' ~ state_attr(trigger.entity_id, 'pad_10min') ~ ' K / 10 min) → soba ne vodi kotao, glava zatvorena'
+               if trigger.to_state.state == 'on' else 'prozor (senzor) gotovo – soba ' ~ states('sensor.soba_' ~ k ~ '_temperatura') ~ ' °C' }}
+  # Postavlja zadanu svake glave prema načinu rada. Šalje samo kad se razlikuje (baterija).
+  - id: sobe_glave_postavi
+    alias: "Sobe: postavi glave"
+    mode: queued
+    max: 3
+    trigger:
+      - trigger: state
+        entity_id:
+          - binary_sensor.soba_kuhinja_trazi_toplinu
+          - binary_sensor.soba_boravak_trazi_toplinu
+          - binary_sensor.soba_hodnik_trazi_toplinu
+          - binary_sensor.soba_kupaona_trazi_toplinu
+          - binary_sensor.soba_bedroom1_trazi_toplinu
+          - binary_sensor.soba_bedroom2_trazi_toplinu
+          - binary_sensor.soba_bedroom3_trazi_toplinu
+          - sensor.soba_kuhinja_zadana
+          - sensor.soba_boravak_zadana
+          - sensor.soba_hodnik_zadana
+          - sensor.soba_kupaona_zadana
+          - sensor.soba_bedroom1_zadana
+          - sensor.soba_bedroom2_zadana
+          - sensor.soba_bedroom3_zadana
+          - climate.soba_kuhinja
+          - climate.soba_boravak
+          - climate.soba_hodnik
+          - climate.soba_kupaona
+          - climate.soba_bedroom1
+          - climate.soba_bedroom2
+          - climate.soba_bedroom3
+          - input_boolean.soba_kuhinja_zadrzi
+          - input_boolean.soba_boravak_zadrzi
+          - input_boolean.soba_hodnik_zadrzi
+          - input_boolean.soba_kupaona_zadrzi
+          - input_boolean.soba_bedroom1_zadrzi
+          - input_boolean.soba_bedroom2_zadrzi
+          - input_boolean.soba_bedroom3_zadrzi
+          - binary_sensor.soba_kuhinja_prozor_senzor
+          - binary_sensor.soba_boravak_prozor_senzor
+          - binary_sensor.soba_hodnik_prozor_senzor
+          - binary_sensor.soba_kupaona_prozor_senzor
+          - binary_sensor.soba_bedroom1_prozor_senzor
+          - binary_sensor.soba_bedroom2_prozor_senzor
+          - binary_sensor.soba_bedroom3_prozor_senzor
+          - input_select.sobe_glave_nacin
+          - binary_sensor.pumpa_radi
+      - trigger: time_pattern
+        minutes: "/10"
+      - trigger: homeassistant
+        event: start
+    condition:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: input_select.sobe_glave_nacin
+            state: "HA ne dira glave"
+    action:
+      - variables:
+          onoff: "{{ is_state('input_select.sobe_glave_nacin', 'On/off (HA)') }}"
+          pumpa: "{{ is_state('binary_sensor.pumpa_radi', 'on') }}"
+          trazi_ikoja: >-
+            {{ is_state('binary_sensor.soba_kuhinja_trazi_toplinu', 'on') or is_state('binary_sensor.soba_boravak_trazi_toplinu', 'on') or is_state('binary_sensor.soba_hodnik_trazi_toplinu', 'on') or is_state('binary_sensor.soba_kupaona_trazi_toplinu', 'on') or is_state('binary_sensor.soba_bedroom1_trazi_toplinu', 'on') or is_state('binary_sensor.soba_bedroom2_trazi_toplinu', 'on') or is_state('binary_sensor.soba_bedroom3_trazi_toplinu', 'on') }}
+      - variables:
+          glave: >-
+            {% set L = namespace(v=[]) %}
+            {% set L.v = L.v + [{'e': 'climate.glava_kuhinja', 'k': 'kuhinja'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_boravak_jji', 'k': 'boravak'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_boravak_zjz', 'k': 'boravak'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_hodnik', 'k': 'hodnik'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_kupaona', 'k': 'kupaona'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_bedroom1', 'k': 'bedroom1'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_bedroom2', 'k': 'bedroom2'}] %}
+            {% set L.v = L.v + [{'e': 'climate.glava_bedroom3', 'k': 'bedroom3'}] %}
+            {{ L.v }}
+      - repeat:
+          for_each: "{{ glave }}"
+          sequence:
+            - variables:
+                e: "{{ repeat.item.e }}"
+                k: "{{ repeat.item.k }}"
+                trazi: "{{ is_state('binary_sensor.soba_' ~ k ~ '_trazi_toplinu', 'on') }}"
+                iskljucena: "{{ is_state('climate.soba_' ~ k, 'off') }}"
+                cilj: >-
+                  {% if pumpa and not trazi_ikoja and k == 'kupaona' and onoff %}30
+                  {% elif iskljucena %}5
+                  {# 7.12.: HA iz senzora vidi otvoren prozor → glava zatvori #}
+                  {% elif is_state('binary_sensor.soba_' ~ k ~ '_prozor_senzor', 'on') %}5
+                  {# zadržavanje zadnje glave: dok pumpa vrti 30 (otvoreno); kad stane 5 (zatvori) – 1 min kasnije zadrži = off
+                     i glava dobije zadanu; ostaje zatvorena jer je soba unutar njene histereze #}
+                  {% elif not onoff and is_state('input_boolean.soba_' ~ k ~ '_zadrzi', 'on') %}{{ 30 if pumpa else 5 }}
+                  {% elif not onoff %}{{ states('sensor.soba_' ~ k ~ '_zadana') | float(21) }}
+                  {% elif trazi %}30
+                  {# 3.12. (korisnik, protiv šuma): kad je zadnja soba sita, glava ostaje otvorena dok pumpa vrti
+                     (plamen se gasi, pa naknadni rad) – zatvara se tek kad pumpa stane. Ako druge sobe još griju,
+                     sita glava se zatvara odmah (voda teče kroz ostale otvorene radijatore). #}
+                  {% elif pumpa and not trazi_ikoja and state_attr(e, 'temperature') | float(0) >= 30 %}30
+                  {% else %}5{% endif %}
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ states(e) not in ['unavailable', 'unknown']
+                       and (state_attr(e, 'temperature') | float(-1) - cilj | float) | abs > 0.05 }}
+              then:
+                - action: climate.set_temperature
+                  target:
+                    entity_id: "{{ e }}"
+                  data:
+                    temperature: "{{ cilj }}"
+                - delay: "00:00:02"
+  # Način „Glave same”: glava sama zatvara na zadanoj. Kad je to ZADNJA soba koja grije (nijedna druga ne traži), HA je
+  # na zadana − 0,1 °C prebaci na 30 °C (ostaje otvorena), soba prestaje tražiti → plamen se gasi → naknadni rad pumpe →
+  # kad pumpa stane, zadrži = off → glava natrag na zadanu → sama zatvori (pumpa stoji, nema šuma).
+  # Prekid zadržavanja: pumpa stala, druga soba traži, soba pala ispod zadana − 0,4, način/sobe_vode_kotao promijenjeni, > 30 min.
+  - id: sobe_zadnja_glava
+    alias: "Sobe: zadnja glava otvorena do kraja naknadnog rada"
+    mode: queued
+    max: 5
+    trigger:
+      - trigger: state
+        entity_id:
+          - sensor.soba_kuhinja_temperatura
+          - binary_sensor.soba_kuhinja_trazi_toplinu
+          - sensor.soba_boravak_temperatura
+          - binary_sensor.soba_boravak_trazi_toplinu
+          - sensor.soba_hodnik_temperatura
+          - binary_sensor.soba_hodnik_trazi_toplinu
+          - sensor.soba_kupaona_temperatura
+          - binary_sensor.soba_kupaona_trazi_toplinu
+          - sensor.soba_bedroom1_temperatura
+          - binary_sensor.soba_bedroom1_trazi_toplinu
+          - sensor.soba_bedroom2_temperatura
+          - binary_sensor.soba_bedroom2_trazi_toplinu
+          - sensor.soba_bedroom3_temperatura
+          - binary_sensor.soba_bedroom3_trazi_toplinu
+          - binary_sensor.pumpa_radi
+          - input_select.sobe_glave_nacin
+          - binary_sensor.sobe_vode_kotao
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+    action:
+      - variables:
+          gs: "{{ is_state('input_select.sobe_glave_nacin', 'Glave same (zadana)') and is_state('binary_sensor.sobe_vode_kotao', 'on') }}"
+          pumpa: "{{ is_state('binary_sensor.pumpa_radi', 'on') }}"
+          pumpa_stoji_1min: >-
+            {% set p = states.binary_sensor.pumpa_radi %}
+            {{ p is not none and p.state == 'off' and (now() - p.last_changed).total_seconds() >= 60 }}
+          sobe: "{{ [{'k': 'kuhinja', 'g': ['climate.glava_kuhinja']}, {'k': 'boravak', 'g': ['climate.glava_boravak_jji', 'climate.glava_boravak_zjz']}, {'k': 'hodnik', 'g': ['climate.glava_hodnik']}, {'k': 'kupaona', 'g': ['climate.glava_kupaona']}, {'k': 'bedroom1', 'g': ['climate.glava_bedroom1']}, {'k': 'bedroom2', 'g': ['climate.glava_bedroom2']}, {'k': 'bedroom3', 'g': ['climate.glava_bedroom3']}] }}"
+      - repeat:
+          for_each: "{{ sobe }}"
+          sequence:
+            - variables:
+                k: "{{ repeat.item.k }}"
+                z: "{{ states('sensor.soba_' ~ repeat.item.k ~ '_zadana') | float(none) }}"
+                t: "{{ states('sensor.soba_' ~ repeat.item.k ~ '_temperatura') | float(none) }}"
+                drzi: "{{ is_state('input_boolean.soba_' ~ repeat.item.k ~ '_zadrzi', 'on') }}"
+                drzi_min: >-
+                  {% set s = states['input_boolean.soba_' ~ repeat.item.k ~ '_zadrzi'] %}
+                  {{ ((now() - s.last_changed).total_seconds() / 60) | round(1) if s is not none else 0 }}
+                trazi_min: >-
+                  {% set s = states['binary_sensor.soba_' ~ repeat.item.k ~ '_trazi_toplinu'] %}
+                  {{ ((now() - s.last_changed).total_seconds() / 60) | round(1) if s is not none and s.state == 'on' else 0 }}
+                moja_grije: "{{ expand(repeat.item.g) | selectattr('attributes.hvac_action', 'eq', 'heating') | list | count > 0 }}"
+                druge: >-
+                  {{ sobe | rejectattr('k', 'eq', repeat.item.k) | map(attribute='k')
+                     | map('regex_replace', '^(.*)$', 'binary_sensor.soba_\\1_trazi_toplinu') | select('is_state', 'on') | list | count > 0 }}
+            - choose:
+                - conditions:
+                    - condition: template
+                      value_template: >-
+                        {{ drzi and (not gs or pumpa_stoji_1min or druge or drzi_min > 30
+                           or (t is not none and z is not none and t < z - 0.4)) }}
+                  sequence:
+                    - action: input_boolean.turn_off
+                      target:
+                        entity_id: "input_boolean.soba_{{ k }}_zadrzi"
+                    - action: logbook.log
+                      data:
+                        name: "Sobe"
+                        message: >-
+                          {{ k }}: kraj zadržavanja glave ({{ 'pumpa stala' if not pumpa else 'druga soba traži' if druge
+                          else 'soba pala' if (t is not none and z is not none and t < z - 0.4) else 'isteklo / način' }}) → glava na zadanu
+                - conditions:
+                    - condition: template
+                      value_template: >-
+                        {# 7.12.: bez uvjeta trazi ≥ 10 min i razmaka 20 min bedroom2 (17,9 / 18) se vrtio u krug svake 2–3 min:
+                           glava heating → traži → pumpa → odmah zadrži → pumpa stane → glava heating … #}
+                        {{ not drzi and gs and pumpa and not druge and moja_grije
+                           and trazi_min >= 10 and drzi_min >= 20
+                           and t is not none and z is not none and t >= z - 0.1 }}
+                  sequence:
+                    - action: input_boolean.turn_on
+                      target:
+                        entity_id: "input_boolean.soba_{{ k }}_zadrzi"
+                    - action: logbook.log
+                      data:
+                        name: "Sobe"
+                        message: "{{ k }}: zadnja glava – drži otvoreno (30 °C) dok pumpa ne stane (soba {{ t }} / zadana {{ z }})"
+
+  # Test 13.12.: samo bedroom1 otvoren → tiho 40 %, šumi 35 %; bedroom1 + kupaona → tiho 30 %, šumi 25 %.
+  # Dok glava grije: otvorenost = najmanja tiha (sobe_otvorenost_min, 45) + (100 − min) × manjak / 0,5 K, zaokruženo na 10 naviše
+  # (manjak ≥ 0,5 K → 100 %). Glava novu otvorenost izvrši tek kad joj se PROMIJENI zadana → HA je na 10 s stavi na 30 °C
+  # (30 je izuzet iz „glava okrenuta rukom”, glava i dalje grije), pa natrag. Najviše 1× / 10 min po glavi i samo za pomak ≥ 20 %
+  # (baterija). Glava koja ne grije dobije 100 % (bez pomaka motora) → idući start uvijek kreće otvorena do kraja.
+  - id: sobe_glave_otvorenost
+    alias: "Sobe: otvorenost glava (protiv šuma)"
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - trigger: time_pattern
+        minutes: "/5"
+    condition:
+      - condition: state
+        entity_id: input_boolean.sobe_otvorenost_auto
+        state: "on"
+      - condition: state
+        entity_id: input_select.sobe_glave_nacin
+        state: "Glave same (zadana)"
+    action:
+      - variables:
+          mn: "{{ states('input_number.sobe_otvorenost_min') | float(45) }}"
+          glave: "{{ [{'g': 'glava_kuhinja', 'k': 'kuhinja'}, {'g': 'glava_boravak_jji', 'k': 'boravak'}, {'g': 'glava_boravak_zjz', 'k': 'boravak'}, {'g': 'glava_hodnik', 'k': 'hodnik'}, {'g': 'glava_kupaona', 'k': 'kupaona'}, {'g': 'glava_bedroom1', 'k': 'bedroom1'}, {'g': 'glava_bedroom2', 'k': 'bedroom2'}, {'g': 'glava_bedroom3', 'k': 'bedroom3'}] }}"
+      - repeat:
+          for_each: "{{ glave }}"
+          sequence:
+            - variables:
+                e: "{{ 'climate.' ~ repeat.item.g }}"
+                n: "{{ 'number.' ~ repeat.item.g ~ '_heating_valve_position' }}"
+                k: "{{ repeat.item.k }}"
+                ima: "{{ states(e) not in ['unavailable', 'unknown'] and states(n) not in ['unavailable', 'unknown'] }}"
+                grije: "{{ state_attr(e, 'hvac_action') == 'heating' }}"
+                cur: "{{ states(n) | float(100) }}"
+                z: "{{ states('sensor.soba_' ~ k ~ '_zadana') | float(none) }}"
+                t: "{{ states('sensor.soba_' ~ k ~ '_temperatura') | float(none) }}"
+                min_od: >-
+                  {% set s = states[n] %}{{ ((now() - s.last_changed).total_seconds() / 60) | round(1) if s is not none else 999 }}
+                cilj: >-
+                  {% if z is none or t is none %}100
+                  {% else %}{% set d = [[(z - t) / 0.5, 0] | max, 1] | min %}
+                  {{ [((mn + (100 - mn) * d) / 10) | round(0, 'ceil') * 10, 100] | min | int }}{% endif %}
+            - choose:
+                # glava ne grije → 100 % (motor se ne pomiče; vrijedi za idući start)
+                - conditions: "{{ ima and not grije and cur < 100 }}"
+                  sequence:
+                    - action: number.set_value
+                      target:
+                        entity_id: "{{ n }}"
+                      data:
+                        value: 100
+                # glava grije, ne drži je „zadnja glava” (30 °C), pomak ≥ 20 % (ili natrag na 100), razmak ≥ 10 min
+                - conditions: >-
+                    {{ ima and grije and not is_state('input_boolean.soba_' ~ k ~ '_zadrzi', 'on')
+                       and state_attr(e, 'temperature') | float(0) < 30
+                       and ((cilj - cur) | abs >= 20 or (cilj == 100 and cur < 100))
+                       and min_od >= 10 }}
+                  sequence:
+                    - action: number.set_value
+                      target:
+                        entity_id: "{{ n }}"
+                      data:
+                        value: "{{ cilj }}"
+                    - delay: "00:00:02"
+                    - action: climate.set_temperature
+                      target:
+                        entity_id: "{{ e }}"
+                      data:
+                        temperature: 30
+                    - delay: "00:00:10"
+                    - action: climate.set_temperature
+                      target:
+                        entity_id: "{{ e }}"
+                      data:
+                        temperature: "{{ states('sensor.soba_' ~ k ~ '_zadana') | float(21) }}"
+                    - action: logbook.log
+                      data:
+                        name: "Sobe"
+                        message: "{{ repeat.item.g }}: otvorenost {{ cur | int }} → {{ cilj }} % (soba {{ t }} / zadana {{ z }})"
+                    - delay: "00:00:03"
+
+  # Glava je 20 min u „prozor otvoren” → zapamti temperaturu sobe; čim soba naraste za 0,3 K (prozor zatvoren, soba
+  # se vraća) a glava još drži prozor → poništi (script.soba_ponisti_prozor). Najkasnije nakon 30 min pusti svejedno.
+  - id: sobe_prozor_pusti
+    alias: "Sobe: pusti glavu nakon zatvorenog prozora"
+    mode: parallel
+    trigger:
+      - trigger: state
+        entity_id: binary_sensor.soba_kuhinja_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "kuhinja"}
+      - trigger: state
+        entity_id: binary_sensor.soba_boravak_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "boravak"}
+      - trigger: state
+        entity_id: binary_sensor.soba_hodnik_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "hodnik"}
+      - trigger: state
+        entity_id: binary_sensor.soba_kupaona_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "kupaona"}
+      - trigger: state
+        entity_id: binary_sensor.soba_bedroom1_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "bedroom1"}
+      - trigger: state
+        entity_id: binary_sensor.soba_bedroom2_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "bedroom2"}
+      - trigger: state
+        entity_id: binary_sensor.soba_bedroom3_prozor_otvoren
+        to: "on"
+        for: "00:20:00"
+        variables: {k: "bedroom3"}
+    action:
+      - variables:
+          t0: "{{ states('sensor.soba_' ~ k ~ '_temperatura') | float(none) }}"
+      - condition: "{{ t0 is not none }}"
+      - wait_template: >-
+          {{ is_state('binary_sensor.soba_' ~ k ~ '_prozor_otvoren', 'off')
+             or states('sensor.soba_' ~ k ~ '_temperatura') | float(-99) >= t0 + 0.3 }}
+        # 6.12.: bedroom2 3,5 h zaglavljen (ventil zatvoren → soba ne može narasti) → najdulje 30 min ukupno, pa pusti.
+        # Ako je prozor stvarno još otvoren, soba opet naglo pada i glava ga sama ponovno prepozna.
+        timeout: "00:10:00"
+        continue_on_timeout: true
+      - condition: "{{ is_state('binary_sensor.soba_' ~ k ~ '_prozor_otvoren', 'on') }}"
+      - action: script.soba_ponisti_prozor
+        data:
+          soba: "{{ k }}"
+          razlog: >-
+            {{ 'soba se grije (' ~ t0 ~ ' → ' ~ states('sensor.soba_' ~ k ~ '_temperatura') ~ ' °C)' if wait.completed
+               else '30 min bez porasta – pušteno (' ~ t0 ~ ' → ' ~ states('sensor.soba_' ~ k ~ '_temperatura') ~ ' °C)' }}
+
+  # Grijač termostata sobe je samo prikaz: uključen dok soba traži toplinu (glava grije), inače isključen.
+  - id: sobe_termostat_prikaz
+    alias: "Sobe: termostat sobe pokazuje grije/miruje kao glava"
+    mode: queued
+    max: 10
+    trigger:
+      - trigger: state
+        entity_id:
+          - binary_sensor.soba_kuhinja_trazi_toplinu
+          - input_boolean.soba_kuhinja_grijac
+          - binary_sensor.soba_boravak_trazi_toplinu
+          - input_boolean.soba_boravak_grijac
+          - binary_sensor.soba_hodnik_trazi_toplinu
+          - input_boolean.soba_hodnik_grijac
+          - binary_sensor.soba_kupaona_trazi_toplinu
+          - input_boolean.soba_kupaona_grijac
+          - binary_sensor.soba_bedroom1_trazi_toplinu
+          - input_boolean.soba_bedroom1_grijac
+          - binary_sensor.soba_bedroom2_trazi_toplinu
+          - input_boolean.soba_bedroom2_grijac
+          - binary_sensor.soba_bedroom3_trazi_toplinu
+          - input_boolean.soba_bedroom3_grijac
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: homeassistant
+        event: start
+    action:
+      - repeat:
+          for_each: ['kuhinja', 'boravak', 'hodnik', 'kupaona', 'bedroom1', 'bedroom2', 'bedroom3']
+          sequence:
+            - variables:
+                treba: "{{ is_state('binary_sensor.soba_' ~ repeat.item ~ '_trazi_toplinu', 'on') }}"
+                g: "input_boolean.soba_{{ repeat.item }}_grijac"
+            - if: "{{ states(g) in ['on', 'off'] and (states(g) == 'on') != treba }}"
+              then:
+                - action: "input_boolean.turn_{{ 'on' if treba else 'off' }}"
+                  target: {entity_id: "{{ g }}"}
+
+  # Netko je okrenuo glavu rukom (ili u aplikaciji uz pravo) → to postaje privremena zadana sobe (do promjene rasporeda).
+  - id: sobe_glava_rucno
+    alias: "Sobe: glava okrenuta rukom → privremena zadana"
+    mode: queued
+    trigger:
+      - trigger: state
+        entity_id: climate.glava_kuhinja
+        attribute: temperature
+        variables:
+          k: "kuhinja"
+      - trigger: state
+        entity_id: climate.glava_boravak_jji
+        attribute: temperature
+        variables:
+          k: "boravak"
+      - trigger: state
+        entity_id: climate.glava_boravak_zjz
+        attribute: temperature
+        variables:
+          k: "boravak"
+      - trigger: state
+        entity_id: climate.glava_hodnik
+        attribute: temperature
+        variables:
+          k: "hodnik"
+      - trigger: state
+        entity_id: climate.glava_kupaona
+        attribute: temperature
+        variables:
+          k: "kupaona"
+      - trigger: state
+        entity_id: climate.glava_bedroom1
+        attribute: temperature
+        variables:
+          k: "bedroom1"
+      - trigger: state
+        entity_id: climate.glava_bedroom2
+        attribute: temperature
+        variables:
+          k: "bedroom2"
+      - trigger: state
+        entity_id: climate.glava_bedroom3
+        attribute: temperature
+        variables:
+          k: "bedroom3"
+    condition:
+      - condition: template
+        value_template: >-
+          {{ trigger.to_state.attributes.temperature is number
+             and trigger.from_state.attributes.temperature is number
+             and trigger.to_state.context.parent_id is none
+             and (trigger.to_state.context.user_id is none or trigger.to_state.context.user_id in ['YOUR_ADMIN_USER_ID'] or is_state('input_boolean.prava_' ~ (states.person | selectattr('attributes.user_id', 'eq', trigger.to_state.context.user_id) | map(attribute='object_id') | first | default('x')) ~ '_' ~ k, 'on'))
+             and trigger.to_state.attributes.temperature not in [30, 5]
+             and (trigger.to_state.attributes.temperature - states('sensor.soba_' ~ k ~ '_zadana') | float(-99)) | abs > 0.05
+             and not is_state('input_select.sobe_glave_nacin', 'HA ne dira glave') }}
+    action:
+      - action: script.soba_privremena
+        data:
+          soba: "{{ k }}"
+          minuta: 0
+          temp: "{{ trigger.to_state.attributes.temperature }}"
+      - action: logbook.log
+        data:
+          name: "Sobe"
+          message: "{{ k }}: glava okrenuta → privremena zadana {{ trigger.to_state.attributes.temperature }} °C (do promjene rasporeda)"
+  # Termostat sobe (aplikacija) uvijek pokazuje zadanu sobe; kad ga korisnik (s pravom) okrene → privremena zadana.
+  - id: sobe_termostat_uskladi
+    alias: "Sobe: termostat sobe ↔ zadana"
+    mode: queued
+    max: 20
+    trigger:
+      - trigger: state
+        entity_id: climate.soba_kuhinja
+        attribute: temperature
+        id: korisnik
+        variables: {k: "kuhinja"}
+      - trigger: state
+        entity_id: sensor.soba_kuhinja_zadana
+        id: zadana
+        variables: {k: "kuhinja"}
+      - trigger: state
+        entity_id: climate.soba_boravak
+        attribute: temperature
+        id: korisnik
+        variables: {k: "boravak"}
+      - trigger: state
+        entity_id: sensor.soba_boravak_zadana
+        id: zadana
+        variables: {k: "boravak"}
+      - trigger: state
+        entity_id: climate.soba_hodnik
+        attribute: temperature
+        id: korisnik
+        variables: {k: "hodnik"}
+      - trigger: state
+        entity_id: sensor.soba_hodnik_zadana
+        id: zadana
+        variables: {k: "hodnik"}
+      - trigger: state
+        entity_id: climate.soba_kupaona
+        attribute: temperature
+        id: korisnik
+        variables: {k: "kupaona"}
+      - trigger: state
+        entity_id: sensor.soba_kupaona_zadana
+        id: zadana
+        variables: {k: "kupaona"}
+      - trigger: state
+        entity_id: climate.soba_bedroom1
+        attribute: temperature
+        id: korisnik
+        variables: {k: "bedroom1"}
+      - trigger: state
+        entity_id: sensor.soba_bedroom1_zadana
+        id: zadana
+        variables: {k: "bedroom1"}
+      - trigger: state
+        entity_id: climate.soba_bedroom2
+        attribute: temperature
+        id: korisnik
+        variables: {k: "bedroom2"}
+      - trigger: state
+        entity_id: sensor.soba_bedroom2_zadana
+        id: zadana
+        variables: {k: "bedroom2"}
+      - trigger: state
+        entity_id: climate.soba_bedroom3
+        attribute: temperature
+        id: korisnik
+        variables: {k: "bedroom3"}
+      - trigger: state
+        entity_id: sensor.soba_bedroom3_zadana
+        id: zadana
+        variables: {k: "bedroom3"}
+      - trigger: homeassistant
+        event: start
+        id: sve
+        variables: {k: ""}
+      - trigger: time_pattern
+        minutes: "/5"
+        id: sve
+        variables: {k: ""}
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: korisnik
+              - condition: template
+                value_template: >-
+                  {{ trigger.to_state.context.user_id is not none
+                     and (trigger.to_state.context.user_id is none or trigger.to_state.context.user_id in ['YOUR_ADMIN_USER_ID'] or is_state('input_boolean.prava_' ~ (states.person | selectattr('attributes.user_id', 'eq', trigger.to_state.context.user_id) | map(attribute='object_id') | first | default('x')) ~ '_' ~ k, 'on'))
+                     and trigger.to_state.attributes.temperature is number
+                     and (trigger.to_state.attributes.temperature - states('sensor.soba_' ~ k ~ '_zadana') | float(-99)) | abs > 0.05 }}
+            sequence:
+              - action: script.soba_privremena
+                data:
+                  soba: "{{ k }}"
+                  minuta: 0
+                  temp: "{{ trigger.to_state.attributes.temperature }}"
+              - action: logbook.log
+                data:
+                  name: "Sobe"
+                  message: "{{ k }}: u aplikaciji postavljeno {{ trigger.to_state.attributes.temperature }} °C (do promjene rasporeda)"
+          - conditions:
+              - condition: trigger
+                id: [zadana, sve]
+            sequence:
+              - repeat:
+                  for_each: >-
+                    {{ [k] if k != '' else ['kuhinja', 'boravak', 'hodnik', 'kupaona', 'bedroom1', 'bedroom2', 'bedroom3'] }}
+                  sequence:
+                    - variables:
+                        z: "{{ states('sensor.soba_' ~ repeat.item ~ '_zadana') | float(none) }}"
+                    - if:
+                        - condition: template
+                          value_template: >-
+                            {{ z is not none and states('climate.soba_' ~ repeat.item) not in ['unavailable', 'unknown']
+                               and (state_attr('climate.soba_' ~ repeat.item, 'temperature') | float(-1) - z) | abs > 0.05 }}
+                      then:
+                        - action: climate.set_temperature
+                          target: {entity_id: "climate.soba_{{ repeat.item }}"}
+                          data: {temperature: "{{ z }}"}
+  # Privremena zadana: „do promjene rasporeda” završava na prijelazu dan/noć te sobe (kupaona i u večer);
+  # vremenski ograničena (1 h / 3 h) završava u svoje vrijeme.
+  - id: sobe_privremena_kraj
+    alias: "Sobe: kraj privremenih zadanih"
+    mode: queued
+    trigger:
+      - trigger: state
+        entity_id: binary_sensor.soba_kuhinja_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "kuhinja"}
+      - trigger: state
+        entity_id: binary_sensor.soba_boravak_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "boravak"}
+      - trigger: state
+        entity_id: binary_sensor.soba_hodnik_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "hodnik"}
+      - trigger: state
+        entity_id: binary_sensor.soba_kupaona_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "kupaona"}
+      - trigger: state
+        entity_id: binary_sensor.soba_bedroom1_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "bedroom1"}
+      - trigger: state
+        entity_id: binary_sensor.soba_bedroom2_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "bedroom2"}
+      - trigger: state
+        entity_id: binary_sensor.soba_bedroom3_dan
+        from: ["on", "off"]
+        to: ["on", "off"]
+        variables: {k: "bedroom3"}
+      - trigger: time
+        at: input_datetime.ot_kupaona_vecer_od
+        variables: {k: "kupaona"}
+      - trigger: time_pattern
+        minutes: "/1"
+        id: vrijeme
+        variables: {k: ""}
+    action:
+      - variables:
+          gotove: >-
+            {% set L = namespace(v=[]) %}
+            {% for s in ['kuhinja', 'boravak', 'hodnik', 'kupaona', 'bedroom1', 'bedroom2', 'bedroom3'] %}
+              {% set d = states('input_datetime.soba_' ~ s ~ '_privremena_do') | as_datetime(none) %}
+              {% set vremenska = d is not none and d.year > 2001 %}
+              {% if is_state('input_boolean.soba_' ~ s ~ '_privremena_aktivna', 'on') %}
+                {% if trigger.id == 'vrijeme' and vremenska and d | as_local <= now() %}{% set L.v = L.v + [s] %}
+                {% elif trigger.id != 'vrijeme' and s == k and not vremenska %}{% set L.v = L.v + [s] %}{% endif %}
+              {% endif %}
+            {% endfor %}{{ L.v }}
+      - repeat:
+          for_each: "{{ gotove }}"
+          sequence:
+            - action: script.soba_privremena
+              data: {soba: "{{ repeat.item }}", minuta: -1}
+  # Nitko doma: kad su SVI ukućani s mobitelom (person.* s lokacijom) 20 min izvan kuće → „Nitko doma”;
+  # čim se netko vrati → „Doma” (Odmor se ne dira). Radi samo uz kuca_auto_nitko_doma.
+  - id: kuca_nitko_doma_auto
+    alias: "Kuća: automatski Nitko doma / Doma"
+    trigger:
+      - trigger: template
+        value_template: >-
+          {% set p = states.person | rejectattr('state', 'in', ['unknown', 'unavailable']) | list %}
+          {{ p | length > 0 and p | selectattr('state', 'eq', 'home') | list | length == 0 }}
+        for: "00:20:00"
+        id: otisli
+      - trigger: template
+        value_template: "{{ states.person | selectattr('state', 'eq', 'home') | list | length > 0 }}"
+        id: doma
+    condition:
+      - condition: state
+        entity_id: input_boolean.kuca_auto_nitko_doma
+        state: "on"
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: otisli
+              - condition: state
+                entity_id: input_select.kuca_nacin
+                state: "Doma"
+            sequence:
+              - action: input_select.select_option
+                target: {entity_id: input_select.kuca_nacin}
+                data: {option: "Nitko doma"}
+              - action: logbook.log
+                data: {name: "Kuća", message: "Nitko nije doma 20 min → Nitko doma"}
+          - conditions:
+              - condition: trigger
+                id: doma
+              - condition: state
+                entity_id: input_select.kuca_nacin
+                state: "Nitko doma"
+            sequence:
+              - action: input_select.select_option
+                target: {entity_id: input_select.kuca_nacin}
+                data: {option: "Doma"}
+              - action: logbook.log
+                data: {name: "Kuća", message: "Netko je doma → Doma"}
+
+  # Način „Glave same”: glava regulira po temperaturi SENZORA sobe (ne svojoj uz radijator). Temperatura senzora (+ korekcija)
+  # šalje se u glavu (Z2M: number.<glava>_external_temperature_input – ime PROVJERITI nakon uparivanja; na glavi izvor
+  # temperature = external). Šalje se samo kad se razlikuje ≥ 0,2 K ili svakih 30 min (baterija glave).
+  - id: sobe_glave_vanjska_temp
+    alias: "Sobe: temperatura senzora → glava"
+    mode: queued
+    max: 5
+    trigger:
+      - trigger: state
+        entity_id:
+          - sensor.senzor_kuhinja_temperature
+          - sensor.senzor_boravak_temperature
+          - sensor.senzor_hodnik_temperature
+          - sensor.senzor_kupaona_temperature
+          - sensor.senzor_bedroom1_temperature
+          - sensor.senzor_bedroom2_temperature
+          - sensor.senzor_bedroom3_temperature
+      - trigger: time_pattern
+        minutes: "/30"
+        id: osvjezi
+      - trigger: homeassistant
+        event: start
+        id: osvjezi
+    condition:
+      # 3.12.: i u „On/off (HA)” – glava tada pokazuje pravu temperaturu sobe (i ne vidi lažni „prozor” uz radijator)
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: input_select.sobe_glave_nacin
+            state: "HA ne dira glave"
+    action:
+      - variables:
+          parovi: >-
+            {% set L = namespace(v=[]) %}
+            {% set L.v = L.v + [{'n': 'number.glava_kuhinja_external_temperature_input', 's': 'sensor.senzor_kuhinja_temperature', 'k': 'kuhinja'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_boravak_jji_external_temperature_input', 's': 'sensor.senzor_boravak_temperature', 'k': 'boravak'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_boravak_zjz_external_temperature_input', 's': 'sensor.senzor_boravak_temperature', 'k': 'boravak'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_hodnik_external_temperature_input', 's': 'sensor.senzor_hodnik_temperature', 'k': 'hodnik'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_kupaona_external_temperature_input', 's': 'sensor.senzor_kupaona_temperature', 'k': 'kupaona'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_bedroom1_external_temperature_input', 's': 'sensor.senzor_bedroom1_temperature', 'k': 'bedroom1'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_bedroom2_external_temperature_input', 's': 'sensor.senzor_bedroom2_temperature', 'k': 'bedroom2'}] %}
+            {% set L.v = L.v + [{'n': 'number.glava_bedroom3_external_temperature_input', 's': 'sensor.senzor_bedroom3_temperature', 'k': 'bedroom3'}] %}
+            {{ L.v }}
+      - repeat:
+          for_each: "{{ parovi }}"
+          sequence:
+            - variables:
+                t: >-
+                  {% set s = states(repeat.item.s) | float(none) %}
+                  {{ (s + states('input_number.soba_' ~ repeat.item.k ~ '_korekcija') | float(0)) | round(1) if s is not none else none }}
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ t is not none and states(repeat.item.n) not in ['unavailable', 'unknown']
+                       and (states(repeat.item.n) | float(-99) - t | float) | abs >= (0.05 if trigger.id == 'osvjezi' else 0.1) }}
+              then:
+                - action: number.set_value
+                  target: {entity_id: "{{ repeat.item.n }}"}
+                  data: {value: "{{ t }}"}
+                - delay: "00:00:02"
+
+  # Dnevna provjera uređaja soba (18:00): prazne baterije i uređaji koji se ne javljaju → obavijest admin.
+  - id: sobe_provjera_uredaja
+    alias: "Sobe: dnevna provjera glava i senzora"
+    trigger:
+      - trigger: time
+        at: "18:00:00"
+    action:
+      - variables:
+          slabe: >-
+            {% set L = namespace(v=[]) %}
+            {% for s in states.sensor | selectattr('entity_id', 'search', '^sensor\\.(glava|senzor)_.*_battery$') %}
+              {% if s.state | is_number and s.state | float < 20 %}{% set L.v = L.v + [s.name ~ ' ' ~ s.state ~ ' %'] %}{% endif %}
+            {% endfor %}{{ L.v }}
+          nema: >-
+            {% set L = namespace(v=[]) %}
+            {% for s in states.climate | selectattr('entity_id', 'search', '^climate\\.glava_') %}
+              {% if s.state in ['unavailable', 'unknown'] %}{% set L.v = L.v + [s.name] %}{% endif %}
+            {% endfor %}
+            {% for s in states.sensor | selectattr('entity_id', 'search', '^sensor\\.senzor_.*_temperature$') %}
+              {% if s.state in ['unavailable', 'unknown'] %}{% set L.v = L.v + [s.name] %}{% endif %}
+            {% endfor %}{{ L.v }}
+      - if: "{{ slabe | length > 0 or nema | length > 0 }}"
+        then:
+          - action: notify.mobile_app_your_phone
+            data:
+              title: "Grijanje – uređaji u sobama"
+              message: >-
+                {{ ('Baterija: ' ~ slabe | join(', ') ~ '. ') if slabe else '' }}{{ ('Ne javlja se: ' ~ nema | join(', ') ~ '.') if nema else '' }}

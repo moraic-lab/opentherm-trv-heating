@@ -1,0 +1,85 @@
+# Pametno grijanje (naša Python integracija, custom_components/pametno_grijanje).
+# Server: /config/packages/pametno_grijanje.yaml. Izmjena koda integracije traži RESTART HA.
+# Korak 2 (4.11.2026.): SJENA – samo računa (sensor.sjena_*), kotlom upravlja paket grijanje_ot.
+# 6.11.: raspored po točkama („u 06:00 želim 21”) – sjena sama računa kad krenuti (uči po sobi).
+#   Točka s temperaturom 0 = isključena. Isto svaki dan; vikendom jutarnja točka kasnije za pomak.
+#   Kupaona i dalje po svojim zadanima (večer 24) – raspored ne vrijedi za nju.
+#   BEZ `initial:` (inače restart vraća vrijednosti) – početne postavljene jednom preko API-ja 6.11.:
+#   1 = 06:00 21, 2 = 21:00 18, 3 = 12:00 (0 – isklj.), 4 = 18:00 (0 – isklj.).
+pametno_grijanje:
+
+# 6.11.: prekidač „Nova jezgra upravlja kotlom” (BEZ initial – pamti stanje kroz restart).
+# ON → integracija šalje naredbe ESP-u, stara logika (ot_upravljanje_uskladi) miruje dok je
+# sensor.pametno_grijanje_upravljanje svjež; OFF → odmah natrag na staru logiku.
+input_boolean:
+  pg_upravlja:
+    name: "Nova jezgra upravlja kotlom"
+    icon: mdi:account-switch
+  # 13.12.: JEDAN prekidač za model kuće (učenje po sobi). OFF = sve kao do sada. ON = dan sobe počinje
+  # optimalnim startom (topla do model_toplo_do), polaz iz modela (u granicama krivulje −6 … +4), prozor iz modela.
+  # Model uči uvijek (i kad je OFF). Čitaju ga predlošci u sobe_glave i grijanje_ot.
+  model_upravlja:
+    name: "Pametno: model kuće upravlja"
+    icon: mdi:brain
+
+input_datetime:
+  # 13.12. (korisnik): sobe tople do 06:00, vikendom do 07:00 (vrijedi dok je model_upravlja ON)
+  model_toplo_do: {name: "Sobe tople do (radni dan)", has_date: false, has_time: true}
+  model_toplo_do_vikend: {name: "Sobe tople do (vikend)", has_date: false, has_time: true}
+  # 14.12. (korisnik): najraniji optimalni start (i najviše 5 h prije „tople do”); upisuje se po želji
+  model_najraniji_start: {name: "Model: najraniji start grijanja", has_date: false, has_time: true, icon: mdi:clock-start}
+  pg_tocka_1: {name: "Raspored – točka 1 od", has_date: false, has_time: true}
+  pg_tocka_2: {name: "Raspored – točka 2 od", has_date: false, has_time: true}
+  pg_tocka_3: {name: "Raspored – točka 3 od", has_date: false, has_time: true}
+  pg_tocka_4: {name: "Raspored – točka 4 od", has_date: false, has_time: true}
+  pg_tocka_5: {name: "Raspored – točka 5 od", has_date: false, has_time: true}
+  pg_tocka_6: {name: "Raspored – točka 6 od", has_date: false, has_time: true}
+
+input_number:
+  pg_tocka_1_temp: &pg_temp {name: "Raspored – točka 1 °C", min: 0, max: 25, step: 0.5, mode: box, unit_of_measurement: "°C"}
+  pg_tocka_2_temp: {<<: *pg_temp, name: "Raspored – točka 2 °C"}
+  pg_tocka_3_temp: {<<: *pg_temp, name: "Raspored – točka 3 °C"}
+  pg_tocka_4_temp: {<<: *pg_temp, name: "Raspored – točka 4 °C"}
+  pg_tocka_5_temp: {<<: *pg_temp, name: "Raspored – točka 5 °C"}
+  pg_tocka_6_temp: {<<: *pg_temp, name: "Raspored – točka 6 °C"}
+  pg_vikend_pomak_min:
+    name: "Raspored – vikendom jutro kasnije"
+    min: 0
+    max: 120
+    step: 15
+    mode: slider
+    unit_of_measurement: "min"
+
+# 13.12.: dok model upravlja – obavijest na mobitel ako je u ciljno vrijeme neka soba (koja vodi) ispod 17 °C
+automation:
+  - id: model_jutro_provjera
+    alias: "Model kuće: jutarnja provjera soba"
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.model_toplo_do
+        id: radni
+      - trigger: time
+        at: input_datetime.model_toplo_do_vikend
+        id: vikend
+    conditions:
+      - condition: state
+        entity_id: input_boolean.model_upravlja
+        state: "on"
+      - "{{ (trigger.id == 'vikend') == (now().weekday() >= 5) }}"
+    actions:
+      - variables:
+          hladne: >-
+            {% set n = namespace(v=[]) %}
+            {% for k in ['kuhinja', 'boravak', 'hodnik', 'kupaona', 'bedroom1', 'bedroom2', 'bedroom3'] %}
+              {% set t = states('sensor.soba_' ~ k ~ '_temperatura') | float(none) %}
+              {% if is_state('input_boolean.soba_' ~ k ~ '_vodi', 'on') and t is not none and t < 17 %}
+                {% set n.v = n.v + [k ~ ' ' ~ t] %}{% endif %}
+            {% endfor %}{{ n.v | join(', ') }}
+      - condition: "{{ hladne != '' }}"
+      - action: notify.mobile_app_your_phone
+        data:
+          title: "Grijanje – hladno ujutro"
+          message: "Ispod 17 °C: {{ hladne }}. Ako ne valja: isključi „Pametno: model kuće upravlja”."
+      - action: logbook.log
+        data: {name: "Model kuće", message: "jutarnja provjera – ispod 17 °C: {{ hladne }}"}

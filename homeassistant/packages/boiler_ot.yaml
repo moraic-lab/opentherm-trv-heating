@@ -1,0 +1,1176 @@
+# HA paket: /config/packages/grijanje_ot.yaml (2.11.2026.)
+# Opcija 1: kotao u OpenTherm načinu, HA određuje polaz (vanjska krivulja + ručna sobna korekcija),
+# max. modulaciju (ID14, po vanjskoj temp. + jutarnji start) i kada grije (raspored).
+# Glavni prekidač: input_boolean.ot_upravljanje_ha (zadano ISKLJUČEN).
+#   UKLJ  -> ESP: "zahtijevaj vezu s HA" ON, "ostani na termostatu" OFF, pokušaj OT odmah.
+#   ISKLJ -> ESP natrag na termostat (Salus + krivulja kotla), kao prije.
+# Ako HA nestane > 15 min, ESP sam vraća kotao na termostat (fail-safe u ESP-u).
+# Koristi postojeće: sensor.vanjska_temperatura (met.no), input_number.krivulja_polaz_pri_plus10/_minus10,
+# input_number.boravak_trenutna/_zeljena (ručni unos, iz sobe.yaml).
+# sobna_zadana/izmjerena prema kotlu (28/15) NAMJERNO se ne diraju (Viessmann bez njih ne pali grijanje).
+
+input_boolean:
+  # Dok traje balansiranje: sobni termostat miruje, izbornik sobe = oznaka radijatora,
+  # svako stabilno mjerenje mjerača se samo zapiše (logbook "Balansiranje").
+  ot_balansiranje:
+    name: "Balansiranje u tijeku"
+    icon: mdi:scale-balance
+  ot_upravljanje_ha:
+    name: "Grijanje: HA upravlja kotlom (OpenTherm)"
+    icon: mdi:home-thermometer
+  ot_pumpa_stalno:
+    name: "Pumpa stalno (dok je grijanje po rasporedu)"
+    icon: mdi:pump
+  ot_sobna_korekcija:
+    name: "Grijanje: koristi sobnu korekciju (ručni unos)"
+    icon: mdi:thermometer-plus
+  # 16.11. (kao tado): +/− na mjeraču = PRIVREMENA zadana do sljedeće točke (05:00 / 21:00 / kupaona večer)
+  # ili promjene sobe; trajne zadane po sobi mijenjati na ploči. Isključi = odmah natrag na raspored.
+  ot_mjerac_privremena_aktivna:
+    name: "Mjerač – privremena zadana aktivna"
+    icon: mdi:timer-sand
+  # 24.11.: radijator kod mjerača zatvoren ILI pritvoren (povrat ≈ soba dok kotao grije) → soba ne dobiva
+  # toplinu i ne govori ništa o krivulji → sobna korekcija polaza = 0 (kao jezgra/smetnje.py). Odluka
+  # grije li se uopće (soba sita / traži) i dalje po izmjerenoj sobi. Postavlja/gasi automatika ot_radijator_smetnja.
+  ot_radijator_smetnja:
+    name: "Radijator kod mjerača zatvoren/pritvoren"
+    icon: mdi:radiator-disabled
+
+input_number:
+  ot_mjerac_privremena:
+    name: "Mjerač – privremena zadana"
+    min: 10
+    max: 26
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:timer-sand
+  ot_pomak_krivulje:
+    name: "Krivulja: pomak gore/dolje"
+    min: -10
+    max: 10
+    step: 0.5
+    unit_of_measurement: K
+    mode: slider
+    icon: mdi:arrow-up-down
+  ot_sobna_faktor:
+    name: "Sobna korekcija: K polaza po 1 K sobe"
+    min: 0
+    max: 5
+    step: 0.5
+    unit_of_measurement: K/K
+    mode: box
+    icon: mdi:tune
+  ot_sobna_dan:
+    name: "Dnevna temperatura"
+    min: 10
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:white-balance-sunny
+  ot_sobna_noc:
+    name: "Noćna temperatura"
+    min: 10
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:weather-night
+  ot_pomak_po_k_sobe:
+    name: "Krivulja: K polaza po 1 °C zadane sobne"
+    min: 0
+    max: 4
+    step: 0.5
+    unit_of_measurement: K/K
+    mode: box
+    icon: mdi:tune
+  ot_nocu_grij_ispod:
+    name: "Noću grij samo ako je vani ispod"
+    min: -20
+    max: 10
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:snowflake-thermometer
+  ot_ljetna_granica:
+    name: "Ne grij ako je vani iznad"
+    min: 10
+    max: 25
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:sun-thermometer
+  ot_mod_toplo_temp:
+    name: "Modulacija: 'toplo' kod vanjske"
+    min: -10
+    max: 20
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+  ot_mod_toplo:
+    name: "Modulacija kad je toplo (max %)"
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: box
+  ot_mod_hladno_temp:
+    name: "Modulacija: 'hladno' kod vanjske"
+    min: -20
+    max: 10
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+  ot_mod_hladno:
+    name: "Modulacija kad je hladno (max %)"
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: box
+  # 3.12.: gornja granica zadanog polaza (bila čvrstih 55). Pri −8 krivulja + korekcija udarala u 55 → jutro sporo.
+  # Mora ostati ≤ ot_tset_kotlu − 2 (kotao inače gasi sam). Sigurnosno gašenje HA = max(60, granica + 2).
+  ot_polaz_max:
+    name: "Najviši zadani polaz (granica krivulje)"
+    min: 50
+    max: 68
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-chevron-up
+  ot_tset_kotlu:
+    name: "Zadani polaz koji ide kotlu (fiksno)"
+    # ESP (number.grijanje_kotao_zadani_polaz) prima NAJVIŠE 75 (ESP OTA 3.12.; 10.11. 65; prije 55 – 4.11. 60 odbijeno,
+    # kotlu ostalo 20 °C, 05:00–06:12 nije grijalo). NIKAD više od max_value u ESP programu!
+    # 10.11.: 62 – kotao više ne gasi sam na vrhu krivulje (55), gasi HA po sondi (gasi_iznad, sigurnosno > 60).
+    # 3.12.: 70 uz granicu krivulje 65 (bedroom2 radijator pri −3,5 treba polaz ~61, pri −8 ~66–72).
+    min: 40
+    max: 75
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-high
+  ot_hist_ukljuci:
+    name: "Uključi kad je polaz ispod krivulje za"
+    min: 1
+    max: 10
+    step: 0.5
+    unit_of_measurement: K
+    mode: box
+  ot_hist_iskljuci:
+    name: "Isključi kad je polaz iznad krivulje za"
+    min: 0
+    max: 8
+    step: 0.5
+    unit_of_measurement: K
+    mode: box
+  ot_min_gorenje:
+    name: "Minimalno gorenje"
+    min: 0
+    max: 30
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-outline
+  ot_min_pauza:
+    name: "Minimalna pauza (nakon gašenja)"
+    min: 0
+    max: 30
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-pause-outline
+  ot_kw_po_k:
+    name: "Procjena: kW topline po 1 K razlike polaz–povrat"
+    min: 0.3
+    max: 2
+    step: 0.05
+    unit_of_measurement: kW/K
+    mode: box
+    icon: mdi:calculator
+  ot_pumpa_prvo_min:
+    name: "Prije paljenja pumpa vrti najmanje"
+    min: 0
+    max: 10
+    step: 0.5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:pump
+  ot_proba_razmak_min:
+    name: "Proba pumpe DAN: najkraći razmak"
+    min: 2
+    max: 60
+    step: 1
+    unit_of_measurement: min
+    mode: box
+  ot_proba_razmak_max:
+    name: "Proba pumpe DAN: najduži razmak"
+    min: 5
+    max: 120
+    step: 5
+    unit_of_measurement: min
+    mode: box
+  ot_proba_razmak_min_noc:
+    name: "Proba pumpe NOĆ: najkraći razmak"
+    min: 2
+    max: 60
+    step: 1
+    unit_of_measurement: min
+    mode: box
+  ot_proba_razmak_max_noc:
+    name: "Proba pumpe NOĆ: najduži razmak"
+    min: 5
+    max: 120
+    step: 5
+    unit_of_measurement: min
+    mode: box
+  ot_zadnja_proba_temp:
+    name: "Model: polaz na zadnjem mjerenju"
+    min: 0
+    max: 90
+    step: 0.01
+    unit_of_measurement: "°C"
+    mode: box
+  ot_hladenje_k_min:
+    name: "Model: hlađenje vode (K/min)"
+    min: 0
+    max: 5
+    step: 0.001
+    unit_of_measurement: K/min
+    mode: box
+    icon: mdi:thermometer-minus
+  ot_naknadni_rad_min:
+    name: "Naknadni rad pumpe nakon gašenja"
+    min: 0
+    max: 15
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:pump
+  ot_jutarnji_start_min:
+    name: "Jutarnji start: punom snagom prvih"
+    min: 0
+    max: 180
+    step: 15
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:weather-sunset-up
+  # Zadane po sobi – dnevna (ot_dan_od → ot_dan_do) i noćna; vrijedi ona za sobu u kojoj je mjerač (Wemos).
+  ot_zadana_kuhinja:     &zad_dan {name: "Kuhinja – dnevna zadana", min: 10, max: 26, step: 0.5, unit_of_measurement: "°C", mode: box, icon: mdi:weather-sunny}
+  ot_zadana_kuhinja_noc: &zad_noc {name: "Kuhinja – noćna zadana", min: 10, max: 26, step: 0.5, unit_of_measurement: "°C", mode: box, icon: mdi:weather-night}
+  ot_zadana_boravak:     {<<: *zad_dan, name: "Boravak – dnevna zadana"}
+  ot_zadana_boravak_noc: {<<: *zad_noc, name: "Boravak – noćna zadana"}
+  ot_zadana_hodnik:      {<<: *zad_dan, name: "Hodnik – dnevna zadana"}
+  ot_zadana_hodnik_noc:  {<<: *zad_noc, name: "Hodnik – noćna zadana"}
+  ot_zadana_kupaona:     {<<: *zad_dan, name: "Kupaona – dnevna zadana"}
+  ot_zadana_kupaona_noc: {<<: *zad_noc, name: "Kupaona – noćna zadana"}
+  ot_zadana_kupaona_vecer: {<<: *zad_dan, name: "Kupaona – večernja zadana", icon: mdi:shower}
+  ot_zadana_bedroom1:       {<<: *zad_dan, name: "bedroom1 – dnevna zadana"}
+  ot_zadana_bedroom1_noc:   {<<: *zad_noc, name: "bedroom1 – noćna zadana"}
+  ot_zadana_bedroom2:         {<<: *zad_dan, name: "bedroom2 – dnevna zadana"}
+  ot_zadana_bedroom2_noc:     {<<: *zad_noc, name: "bedroom2 – noćna zadana"}
+  ot_zadana_bedroom3:     {<<: *zad_dan, name: "bedroom3 – dnevna zadana"}
+  ot_zadana_bedroom3_noc: {<<: *zad_noc, name: "bedroom3 – noćna zadana"}
+
+# (zadane važnih soba i vremena – vidi input_number/input_datetime "Važna soba")
+# Gdje je prijenosni mjerač (Wemos Mega + WiFi, 3 sonde: polaz, povrat, soba).
+# "Dnevni boravak …" → sobna sonda smije voditi kotao (kao Salus); druge sobe → samo zapis mjerenja radijatora.
+input_select:
+  ot_mjerac_soba:
+    name: "Mjerač je u sobi"
+    icon: mdi:map-marker-radius
+    options:
+      - "Dnevni boravak (termostat)"
+      - "Dnevni boravak – radijator JJI"
+      - "Dnevni boravak – radijator ZJZ"
+      - "Kuhinja"
+      - "Hodnik 1b"
+      - "Kupaona"
+      - "bedroom1"
+      - "bedroom2"
+      - "bedroom3"
+      - "Nije u upotrebi"
+
+input_datetime:
+  # 5.11.: kad je STVARNO promijenjena soba mjerača (automatika ot_mjerac_soba_promjena);
+  # restart HA ga ne dira (input_select.last_changed se pri restartu resetira -> prije 10 min čekanja)
+  ot_mjerac_soba_promijenjena:
+    name: "Mjerač – soba promijenjena"
+    has_date: true
+    has_time: true
+  # 16.11.: kad je +/− zadnji put pritisnut (da privremena zadana ne preživi prijelaz dan/noć ni kad je
+  # HA u tom trenutku bio ugašen – nestanak struje)
+  ot_mjerac_privremena_od:
+    name: "Mjerač – privremena zadana od"
+    has_date: true
+    has_time: true
+  # kupaona: od ovog vremena do noći vrijedi večernja zadana (kupanje)
+  ot_kupaona_vecer_od:
+    name: "Kupaona – večer od"
+    has_date: false
+    has_time: true
+  ot_vazna_bedroom1_od:
+    name: "Važna soba: bedroom1 od"
+    has_date: false
+    has_time: true
+  ot_vazna_boravak_od:
+    name: "Važna soba: boravak od"
+    has_date: false
+    has_time: true
+  ot_vazna_bedroom3_od:
+    name: "Važna soba: bedroom3 od"
+    has_date: false
+    has_time: true
+  ot_dan_od:
+    name: "Grijanje: dan od"
+    has_date: false
+    has_time: true
+  ot_dan_do:
+    name: "Grijanje: dan do"
+    has_date: false
+    has_time: true
+  ot_zadnja_proba:
+    name: "Model: vrijeme zadnjeg mjerenja"
+    has_date: true
+    has_time: true
+  ot_sljedeca_proba:
+    name: "Sljedeća proba pumpe"
+    has_date: true
+    has_time: true
+
+# Probna vrtnja pumpe (kad "Pumpa stalno" = OFF): pumpa vrti N min, zatim HA izmjeri pravu vodu.
+timer:
+  ot_proba:
+    name: "Probna vrtnja pumpe"
+    duration: "00:02:00"
+
+template:
+  - binary_sensor:
+      - name: "OT dnevni period"
+        unique_id: ot_dnevni_period
+        icon: mdi:clock-outline
+        state: >-
+          {% set od = today_at(states('input_datetime.ot_dan_od')) %}
+          {% set do = today_at(states('input_datetime.ot_dan_do')) %}
+          {{ od <= now() < do }}
+
+      # Sobni termostat = mjerač (Wemos) u BILO KOJOJ sobi odabranoj u izborniku.
+      # Aktivan samo ako: soba odabrana (ne "Nije u upotrebi"), sonda javlja (< 10 min) i od promjene sobe prošlo 10 min
+      # (sonda se prilagođava zraku). Inače sve kao prije (samo krivulja i raspored).
+      - name: "OT sobni termostat aktivan"
+        unique_id: ot_sobni_termostat_aktivan
+        icon: mdi:home-thermometer-outline
+        state: >-
+          {% set sel = states.input_select.ot_mjerac_soba %}
+          {% set s = states.sensor.mjerac_cijevi_soba %}
+          {# 27.11.: kad sobe (glave + senzori, paket sobe_glave) vode kotao, mjerač samo mjeri #}
+          {{ sel is not none and sel.state not in ['Nije u upotrebi', 'unknown', 'unavailable']
+             and not is_state('binary_sensor.sobe_vode_kotao', 'on')
+             and not is_state('input_boolean.ot_balansiranje', 'on')
+             and s is not none and s.state | is_number
+             and (now() - s.last_reported).total_seconds() < 600
+             and (now() - (states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(none) | as_local
+                           if states('input_datetime.ot_mjerac_soba_promijenjena') | as_datetime(none) is not none
+                           else now() - timedelta(hours=1))).total_seconds() >= 300 }}
+
+      # Soba traži toplinu (histereza ±0,2 K oko zadane). Kad termostat nije aktivan: uvijek "da" (ne ograničava).
+      - name: "OT soba traži toplinu"
+        unique_id: ot_soba_trazi_toplinu
+        device_class: heat
+        state: >-
+          {% if not is_state('binary_sensor.ot_sobni_termostat_aktivan', 'on') %}true
+          {% else %}
+            {% set t = states('sensor.mjerac_cijevi_soba') | float(none) %}
+            {% set z = states('sensor.ot_mjerac_zadana') | float(none) %}
+            {% if t is none or z is none %}true
+            {% elif t < z - 0.2 %}true
+            {% elif t > z + 0.2 %}false
+            {% else %}{{ not is_state('binary_sensor.ot_soba_trazi_toplinu', 'off') }}{% endif %}
+          {% endif %}
+
+      - name: "OT grijanje treba (HA)"
+        unique_id: ot_grijanje_treba
+        device_class: heat
+        state: >-
+          {% set v = states('sensor.vanjska_temperatura') | float(none) %}
+          {% set ljeto = v is not none and v >= states('input_number.ot_ljetna_granica') | float(18) %}
+          {% if is_state('binary_sensor.sobe_vode_kotao', 'on') %}
+            {{ not ljeto and is_state('binary_sensor.sobe_traze_toplinu', 'on') }}
+          {% elif is_state('binary_sensor.ot_sobni_termostat_aktivan', 'on') %}
+            {{ not ljeto and is_state('binary_sensor.ot_soba_trazi_toplinu', 'on') }}
+          {% elif v is none %}{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}
+          {% elif ljeto %}false
+          {% elif is_state('binary_sensor.ot_dnevni_period', 'on') %}true
+          {% else %}{{ v < states('input_number.ot_nocu_grij_ispod') | float(-3) }}{% endif %}
+
+      # HA je "termostat polaza": kotlu ide fiksno visok t_set (55), jer pri paljenju njegov osjetnik skoči ~8–10 K
+      # i s niskim t_setom kotao odmah gasi (2.11.: t_set 45,7 -> paljenje svakih ~4,5 min, gori < 40 s).
+      # Uklj. kad je sonda polaza < krivulja − hist_uklj; isklj. kad > krivulja + hist_isklj (nakon min. gorenja);
+      # sigurnosno isklj. iznad 60 °C. Između: zadržava stanje.
+      - name: "OT kotao grije (HA)"
+        unique_id: ot_kotao_grije_ha
+        device_class: heat
+        # pri reloadu template-a zadani polaz na trenutak ispadne krivo (npr. 30 °C) -> bez odgode gasi gorenje
+        delay_off: "00:01:00"
+        state: >-
+          {% set t = states('sensor.grijanje_kotao_polaz_sonda_na_cijevi') | float(none) %}
+          {% set c = states('sensor.ot_zadani_polaz_ha') | float(none) %}
+          {% set hu = states('input_number.ot_hist_ukljuci') | float(3) %}
+          {% set hi = states('input_number.ot_hist_iskljuci') | float(2) %}
+          {% set ming = states('input_number.ot_min_gorenje') | float(10) %}
+          {% set minp = states('input_number.ot_min_pauza') | float(10) %}
+          {% set ja = states.binary_sensor.ot_kotao_grije_ha %}
+          {# nakon reloada vlastito stanje je kratko 'unavailable' -> uzmi stvarni plamen, da reload ne prekine gorenje #}
+          {% set sad = ja.state if ja is not none and ja.state in ['on', 'off']
+                       else ('on' if is_state('binary_sensor.grijanje_kotao_plamen', 'on') else 'off') %}
+          {% set dob = (now() - ja.last_changed).total_seconds() if ja is not none else 99999 %}
+          {# Prvo pumpa: paliti tek kad pumpa vrti >= N min (tada sonda mjeri pravu vodu, ne stajaću u cijevi). #}
+          {% set ch = states.switch.grijanje_kotao_grijanje_dozvoljeno_ot %}
+          {% set prvo = states('input_number.ot_pumpa_prvo_min') | float(2) %}
+          {% set pumpa_ok = ch is not none and ch.state == 'on' and (now() - ch.last_changed).total_seconds() >= prvo * 60 %}
+          {# 4.11.: nakon tople vode vrući čep iz izmjenjivača (sonda 50–52) gasio grijanje na ~19 min ->
+             dok TV radi i 3 min nakon nje ne gasi zbog „polaz iznad krivulje” (sigurnosno > 60 vrijedi) #}
+          {% set tv = states.binary_sensor.grijanje_kotao_topla_voda_radi %}
+          {% set tv_cep = tv is not none and (tv.state == 'on' or (now() - tv.last_changed).total_seconds() < 180) %}
+          {# 4.11.: ESP kratko nedostupan (slab Wi-Fi) -> sonda 'unavailable' -> zadrži stanje, ne gasi gorenje #}
+          {% if t is none and states('sensor.grijanje_kotao_polaz_sonda_na_cijevi') in ['unavailable', 'unknown'] %}{{ sad == 'on' }}
+          {% elif not is_state('binary_sensor.ot_grijanje_treba_ha', 'on') or t is none or c is none %}false
+          {% elif t > [60, states('input_number.ot_polaz_max') | float(55) + 2] | max %}false
+          {% elif sad == 'on' and dob < ming * 60 %}true
+          {% elif sad == 'off' and dob < minp * 60 %}false
+          {% elif t < c - hu and pumpa_ok %}true
+          {% elif sad == 'on' and tv_cep %}true
+          {% elif t > c + hi %}false
+          {% else %}{{ sad == 'on' }}{% endif %}
+
+      # Naknadni rad pumpe: nakon što HA ugasi grijanje, još N min CH ostaje ON uz t_set 20 °C
+      # (plamen ugašen, pumpa vrti) – inače kotao u OT načinu staje pumpu za ~10 s i voda u izmjenjivaču
+      # se zagrije na 60+ °C bez plamena (2.11.: 48 -> 61,6 °C za 8 min).
+      - name: "OT naknadni rad pumpe"
+        unique_id: ot_naknadni_rad_pumpe
+        device_class: running
+        icon: mdi:pump
+        state: >-
+          {% set g = states.binary_sensor.ot_kotao_grije_ha %}
+          {% set n = states('input_number.ot_naknadni_rad_min') | float(5) %}
+          {{ g is not none and g.state == 'off' and n > 0 and (now() - g.last_changed).total_seconds() < n * 60 }}
+
+  - sensor:
+      - name: "Plamenik"
+        unique_id: plamenik_stanje
+        state: >-
+          {% set p = states('binary_sensor.grijanje_kotao_plamen') %}
+          {% set m = states('sensor.grijanje_kotao_modulacija') | float(0) | round(0) %}
+          {% if p == 'on' and is_state('binary_sensor.grijanje_kotao_topla_voda_radi', 'on') %}Gori – TOPLA VODA ({{ m }} %)
+          {% elif p == 'on' %}Gori – GRIJANJE ({{ m }} %)
+          {% elif p == 'off' %}Ne gori
+          {% else %}nepoznato (kotao na termostatu?){% endif %}
+        icon: >-
+          {% if is_state('binary_sensor.grijanje_kotao_plamen', 'on') and is_state('binary_sensor.grijanje_kotao_topla_voda_radi', 'on') %}mdi:water-boiler
+          {% elif is_state('binary_sensor.grijanje_kotao_plamen', 'on') %}mdi:fire
+          {% else %}mdi:fire-off{% endif %}
+
+      # Granice HA termostata polaza (sonda na cijevi): ispod "pali" uključuje, iznad "gasi" isključuje.
+      - name: "OT pali ispod (HA)"
+        unique_id: ot_pali_ispod_ha
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: "{{ (states('sensor.ot_zadani_polaz_ha') | float(0) - states('input_number.ot_hist_ukljuci') | float(3)) | round(1) }}"
+        availability: "{{ states('sensor.ot_zadani_polaz_ha') | is_number }}"
+      - name: "OT gasi iznad (HA)"
+        unique_id: ot_gasi_iznad_ha
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: "{{ (states('sensor.ot_zadani_polaz_ha') | float(0) + states('input_number.ot_hist_iskljuci') | float(2)) | round(1) }}"
+        availability: "{{ states('sensor.ot_zadani_polaz_ha') | is_number }}"
+
+      # Toplina koju radijatori uzimaju (PROCJENA): protok × 4,19 × (polaz − povrat).
+      # Protok nije izmjeren -> faktor kW po K (zadano 0,95 iz: min. plamen ~6,7 kW pri ΔT ~7 K).
+      # Vrijedi samo dok pumpa vrti (grijanje ili naknadni rad u OT, bez tople vode); inače 0.
+      # Kad glave zatvaraju, protok pada -> procjena je tada previsoka.
+      - name: "Toplina u kuću (procjena)"
+        unique_id: toplina_u_kucu_procjena
+        unit_of_measurement: kW
+        device_class: power
+        state_class: measurement
+        icon: mdi:radiator
+        state: >-
+          {% set dt = states('sensor.grijanje_kotao_razlika_polaz_povrat') | float(0) %}
+          {% set pumpa = is_state('switch.grijanje_kotao_grijanje_dozvoljeno_ot', 'on') and is_state('input_boolean.ot_upravljanje_ha', 'on') and not is_state('binary_sensor.grijanje_kotao_topla_voda_radi', 'on') %}
+          {{ ([dt, 0] | max * states('input_number.ot_kw_po_k') | float(0.95)) | round(2) if pumpa else 0 }}
+
+      - name: "Stanje grijanja (HA)"
+        unique_id: stanje_grijanja_ha
+        state: >-
+          {% if not is_state('input_boolean.ot_upravljanje_ha', 'on') %}HA ne upravlja (Salus + kotao)
+          {% elif is_state('binary_sensor.ot_kotao_grije_ha', 'on') %}Grije
+          {% elif is_state('binary_sensor.ot_naknadni_rad_pumpe', 'on') %}Naknadni rad pumpe
+          {% elif is_state('input_boolean.ot_pumpa_stalno', 'on') and is_state('binary_sensor.ot_grijanje_treba_ha', 'on') %}Samo pumpa (čeka paljenje)
+          {% elif is_state('timer.ot_proba', 'active') %}Proba: pumpa vrti i mjeri
+          {% elif is_state('binary_sensor.ot_grijanje_treba_ha', 'on') and is_state('input_boolean.ot_pumpa_stalno', 'off') %}Pumpa stoji – sljedeća proba {{ as_timestamp(states('input_datetime.ot_sljedeca_proba'), 0) | timestamp_custom('%H:%M') }}
+          {% elif is_state('binary_sensor.ot_grijanje_treba_ha', 'on') %}Čeka (pauza ili polaz dovoljno topao)
+          {% elif is_state('binary_sensor.sobe_vode_kotao', 'on') %}Sve sobe na zadanoj – ne grije
+          {% elif is_state('binary_sensor.ot_sobni_termostat_aktivan', 'on') %}Soba na zadanoj ({{ states('sensor.mjerac_cijevi_soba') | float(0) | round(1) }} / {{ states('sensor.ot_mjerac_zadana') }}) – ne grije
+          {% else %}Ne grije (noć ili toplo vani){% endif %}
+        icon: >-
+          {% if is_state('binary_sensor.ot_kotao_grije_ha', 'on') %}mdi:radiator
+          {% elif is_state('binary_sensor.ot_naknadni_rad_pumpe', 'on') %}mdi:pump
+          {% else %}mdi:radiator-off{% endif %}
+
+      - name: "OT zadana sobna"
+        unique_id: ot_zadana_sobna
+        unit_of_measurement: "°C"
+        device_class: temperature
+        icon: mdi:home-thermometer
+        state: >-
+          {{ states('input_number.ot_sobna_dan') | float(21) if is_state('binary_sensor.ot_dnevni_period', 'on')
+             else states('input_number.ot_sobna_noc') | float(18) }}
+
+      # Zadana za sobu u kojoj je mjerač: svaka soba ima dnevnu i noćnu (ot_zadana_<soba>[_noc]).
+      # Atribut 'entitet' = koji input_number trenutno vrijedi (koristi ga skripta ot_zadana_korak za +/− s ekrana).
+      - name: "OT mjerač zadana"
+        unique_id: ot_mjerac_zadana
+        unit_of_measurement: "°C"
+        device_class: temperature
+        icon: mdi:home-thermometer
+        state: >-
+          {% set s = states('input_select.ot_mjerac_soba') %}
+          {% set n = '' if is_state('binary_sensor.ot_dnevni_period', 'on') else '_noc' %}
+          {% set k = 'bedroom1' if 'bedroom1' in s else 'boravak' if 'Dnevni boravak' in s else 'bedroom3' if 'bedroom3' in s
+                 else 'kuhinja' if 'Kuhinja' in s else 'hodnik' if 'Hodnik' in s else 'kupaona' if 'Kupaona' in s
+                 else 'bedroom2' if s.startswith('Mi') else '' %}
+          {% set n = '_vecer' if k == 'kupaona' and n == '' and now() >= today_at(states('input_datetime.ot_kupaona_vecer_od')) else n %}
+          {% if is_state('input_boolean.ot_mjerac_privremena_aktivna', 'on')
+                and states('input_number.ot_mjerac_privremena') | float(none) is not none %}{{ states('input_number.ot_mjerac_privremena') | float }}
+          {% elif k == '' %}{{ states('sensor.ot_zadana_sobna') | float(21) }}
+          {% else %}{{ states('input_number.ot_zadana_' ~ k ~ n) | float(18 if n == '_noc' else 21) }}{% endif %}
+        attributes:
+          privremena: "{{ is_state('input_boolean.ot_mjerac_privremena_aktivna', 'on') }}"
+          entitet: >-
+            {% set s = states('input_select.ot_mjerac_soba') %}
+            {% set n = '' if is_state('binary_sensor.ot_dnevni_period', 'on') else '_noc' %}
+            {% set k = 'bedroom1' if 'bedroom1' in s else 'boravak' if 'Dnevni boravak' in s else 'bedroom3' if 'bedroom3' in s
+                   else 'kuhinja' if 'Kuhinja' in s else 'hodnik' if 'Hodnik' in s else 'kupaona' if 'Kupaona' in s
+                   else 'bedroom2' if s.startswith('Mi') else '' %}
+            {% set n = '_vecer' if k == 'kupaona' and n == '' and now() >= today_at(states('input_datetime.ot_kupaona_vecer_od')) else n %}
+            {{ ('input_number.ot_zadana_' ~ k ~ n) if k != ''
+               else ('input_number.ot_sobna_dan' if n == '' else 'input_number.ot_sobna_noc') }}
+
+      # Polaz = pravac kroz (+10, P10) i (−10, P−10) + pomak + ručna sobna korekcija + (zadana sobna − 21) × faktor;
+      # 30 °C … input_number.ot_polaz_max (3.12.: bilo čvrstih 55).
+      - name: "OT zadani polaz (HA)"
+        unique_id: ot_zadani_polaz_ha
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set v = states('sensor.vanjska_temperatura') | float(5) %}
+          {% set p10 = states('input_number.krivulja_polaz_pri_plus10') | float(45) %}
+          {% set pm10 = states('input_number.krivulja_polaz_pri_minus10') | float(55) %}
+          {% set baza = p10 + (10 - v) * (pm10 - p10) / 20 %}
+          {% set pomak = states('input_number.ot_pomak_krivulje') | float(0) %}
+          {% set kor = 0 %}
+          {% set aktivan = is_state('binary_sensor.ot_sobni_termostat_aktivan', 'on') %}
+          {% set sobe = is_state('binary_sensor.sobe_vode_kotao', 'on') %}
+          {% if sobe %}
+            {# 27.11.: sobe s glavama – korekcija po najhladnijoj sobi (manjak = zadana − soba), ±4 K #}
+            {% set m = states('sensor.sobe_najveci_manjak') | float(none) %}
+            {% if m is not none %}
+              {% set kor = [[m * states('input_number.ot_sobna_faktor') | float(2), -4] | max, 4] | min %}
+            {% endif %}
+          {% elif aktivan and is_state('input_boolean.ot_radijator_smetnja', 'on') %}
+            {# 24.11.: radijator mjerača zatvoren/pritvoren → soba ne vodi polaz (kor = 0), samo krivulja #}
+          {% elif aktivan %}
+            {# mjerač: soba ispod zadane -> polaz malo gore, iznad -> dolje (faktor K/K, najviše ±4 K) #}
+            {% set t = states('sensor.mjerac_cijevi_soba') | float(none) %}
+            {% set z = states('sensor.ot_mjerac_zadana') | float(none) %}
+            {% if t is not none and z is not none %}
+              {% set kor = [[(z - t) * states('input_number.ot_sobna_faktor') | float(2), -4] | max, 4] | min %}
+            {% endif %}
+          {% elif is_state('input_boolean.ot_sobna_korekcija', 'on') %}
+            {% set t = states('input_number.boravak_trenutna') | float(none) %}
+            {% set z = states('input_number.boravak_zeljena') | float(none) %}
+            {% if t is not none and z is not none %}
+              {% set kor = [[(z - t) * states('input_number.ot_sobna_faktor') | float(2), -6] | max, 6] | min %}
+            {% endif %}
+          {% endif %}
+          {# Krivulja (P10/P−10) vrijedi za sobnu 21 °C; druga zadana sobna je pomiče za (zadana − 21) × faktor. #}
+          {% set zad = state_attr('sensor.sobe_najveci_manjak', 'zadana') | float(21) if sobe
+                       else states('sensor.ot_mjerac_zadana') | float(21) if aktivan else states('sensor.ot_zadana_sobna') | float(21) %}
+          {% set sob = (zad - 21) * states('input_number.ot_pomak_po_k_sobe') | float(2) %}
+          {# 13.12.: model kuće upravlja → polaz iz modela (potrebna voda sobe koja traži najviše + naučeni razmak),
+             u granicama krivulje −6 … +4 K (+4 = isto kao najveća sobna korekcija do sada; replay 10.–13.12.: bedroom2 i
+             kuhinja bi tražili ~70 → model ne smije tjerati cijelu kuću iznad dosadašnjeg); bez modela → kao prije #}
+          {% set mp = states('sensor.model_kuca') | float(none) %}
+          {% if sobe and is_state('input_boolean.model_upravlja', 'on') and mp is not none %}
+            {% set p = [[mp, baza + pomak - 6] | max, baza + pomak + 4] | min %}
+          {% else %}{% set p = baza + pomak + kor + sob %}{% endif %}
+          {{ [30, [states('input_number.ot_polaz_max') | float(55), p] | min] | max | round(1) }}
+        attributes:
+          baza: >-
+            {% set v = states('sensor.vanjska_temperatura') | float(5) %}
+            {% set p10 = states('input_number.krivulja_polaz_pri_plus10') | float(45) %}
+            {% set pm10 = states('input_number.krivulja_polaz_pri_minus10') | float(55) %}
+            {{ (p10 + (10 - v) * (pm10 - p10) / 20) | round(1) }}
+
+      # Max. modulacija: jutarnji start = 100 %, inače pravac između 'toplo' i 'hladno'.
+      # 4.12. (korisnik „Da, postavi”): jutarnje dogrijavanje na 100 % i nakon jutarnjeg starta, dok su
+      # barem DVIJE sobe (koje vode kotao) > 0,5 K ispod zadane – najdulje 4 h od početka dana
+      # (jedna soba, npr. bedroom2 sa slabim radijatorom, ne drži 100 % cijelo jutro).
+      - name: "OT max modulacija (HA)"
+        unique_id: ot_max_modulacija_ha
+        unit_of_measurement: "%"
+        icon: mdi:fire
+        state: >-
+          {% set od = today_at(states('input_datetime.ot_dan_od')) %}
+          {% set start = states('input_number.ot_jutarnji_start_min') | float(0) %}
+          {% set n = namespace(c=0) %}
+          {% if is_state('input_boolean.sobe_vode_kotao', 'on') %}
+            {% for k in ['kuhinja', 'boravak', 'hodnik', 'kupaona', 'bedroom1', 'bedroom2', 'bedroom3'] %}
+              {% set t = states('sensor.soba_' ~ k ~ '_temperatura') | float(none) %}
+              {% set z = states('sensor.soba_' ~ k ~ '_zadana') | float(none) %}
+              {% if is_state('input_boolean.soba_' ~ k ~ '_vodi', 'on') and t is not none and z is not none and z - t > 0.5 %}
+                {% set n.c = n.c + 1 %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+          {% if od <= now() < od + timedelta(minutes=start) %}100
+          {% elif od <= now() < od + timedelta(hours=4) and n.c >= 2 %}100
+          {# 13.12.: optimalni start modela (može krenuti i u 01 h) – isto dogrijavanje 100 % #}
+          {% elif is_state('input_boolean.model_upravlja', 'on') and state_attr('sensor.model_kuca', 'predgrijavanje') == true and n.c >= 2 %}100
+          {% else %}
+            {% set v = states('sensor.vanjska_temperatura') | float(5) %}
+            {% set tt = states('input_number.ot_mod_toplo_temp') | float(8) %}
+            {% set mt = states('input_number.ot_mod_toplo') | float(0) %}
+            {% set th = states('input_number.ot_mod_hladno_temp') | float(-5) %}
+            {% set mh = states('input_number.ot_mod_hladno') | float(100) %}
+            {% if v >= tt %}{{ mt | round(0) }}
+            {% elif v <= th %}{{ mh | round(0) }}
+            {% else %}{{ (mt + (tt - v) * (mh - mt) / (tt - th)) | round(0) }}{% endif %}
+          {% endif %}
+
+sensor:
+  # Brzina promjene polaza (K/min): kad plamen ne gori, a pumpa vrti -> koliko brzo kuća "pojede" toplinu.
+  - platform: derivative
+    name: "Promjena polaza (K/min)"
+    unique_id: promjena_polaza_k_min
+    source: sensor.grijanje_kotao_polaz_sonda_na_cijevi
+    unit_time: min
+    time_window: "00:03:00"
+    round: 2
+  # Toplina u kuću -> kWh (zbroj kroz vrijeme)
+  - platform: integration
+    name: "Toplina u kuću (kWh)"
+    unique_id: toplina_u_kucu_kwh
+    source: sensor.toplina_u_kucu_procjena
+    method: left
+    round: 2
+    max_sub_interval:
+      minutes: 1
+
+utility_meter:
+  toplina_u_kucu_danas:
+    name: "Toplina u kuću danas (procjena)"
+    unique_id: toplina_u_kucu_danas
+    source: sensor.toplina_u_kucu_kwh
+    cycle: daily
+  paljenja_grijanje_danas:
+    name: "Paljenja – grijanje danas"
+    unique_id: paljenja_grijanje_danas
+    source: sensor.grijanje_kotao_paljenja_grijanje_ukupno
+    cycle: daily
+  paljenja_topla_voda_danas:
+    name: "Paljenja – topla voda danas"
+    unique_id: paljenja_topla_voda_danas
+    source: sensor.grijanje_kotao_paljenja_topla_voda_ukupno
+    cycle: daily
+
+script:
+  # +/− s ekrana mjerača: PRIVREMENA zadana (16.11.) – vrijedi do sljedeće točke rasporeda ili promjene sobe,
+  # trajne zadane po sobi (ot_zadana_<soba>[_noc|_vecer]) ostaju netaknute.
+  ot_zadana_korak:
+    alias: "Mjerač – zadana ± korak (privremeno)"
+    mode: queued
+    fields:
+      korak:
+        description: "npr. 0.5 ili -0.5"
+        example: 0.5
+    sequence:
+      - variables:
+          sada: "{{ states('sensor.ot_mjerac_zadana') | float(21) }}"
+          v: "{{ [10, [26, ((sada + korak | float(0)) * 2) | round(0) / 2] | min] | max }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.ot_mjerac_privremena
+        data:
+          value: "{{ v }}"
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.ot_mjerac_privremena_od
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.ot_mjerac_privremena_aktivna
+      # pričekaj da se senzor osvježi, da sljedeći pritisak (queued) krene od nove vrijednosti
+      - wait_template: "{{ states('sensor.ot_mjerac_zadana') | float(0) == v | float }}"
+        timeout: "00:00:03"
+
+automation:
+  # 5.11.: zapamti kad je soba mjerača stvarno promijenjena (termostat tada 5 min čeka da se sonda prilagodi).
+  - id: ot_mjerac_soba_promjena
+    alias: "Mjerač – zapamti promjenu sobe"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_select.ot_mjerac_soba
+        not_from: ["unknown", "unavailable"]
+        not_to: ["unknown", "unavailable"]
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.ot_mjerac_soba_promijenjena
+        data:
+          timestamp: "{{ now().timestamp() }}"
+
+  # 16.11.: privremena zadana s mjerača prestaje na sljedećoj točki rasporeda (dan/noć, kupaona večer)
+  # i kad se mjerač premjesti u drugu sobu.
+  - id: ot_mjerac_privremena_kraj
+    alias: "Mjerač – kraj privremene zadane"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.ot_dnevni_period
+        not_from: ["unknown", "unavailable"]
+        to: ["on", "off"]
+      - trigger: state
+        entity_id: input_select.ot_mjerac_soba
+        not_from: ["unknown", "unavailable"]
+        not_to: ["unknown", "unavailable"]
+      - trigger: time
+        at: input_datetime.ot_kupaona_vecer_od
+        id: kupaona
+      # Sigurnosna mreža: HA ugašen baš u 05:00 / 21:00 (nestanak struje) → prijelaz se ne bi vidio i
+      # privremena bi ostala (isti kvar kao 16.11. ujutro). Svakih 5 min: je li od pritiska prošla granica?
+      - trigger: time_pattern
+        minutes: "/5"
+        id: provjera
+      - trigger: homeassistant
+        event: start
+        id: provjera
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ot_mjerac_privremena_aktivna
+        state: "on"
+      - condition: template
+        value_template: >-
+          {% if trigger.id == 'kupaona' %}{{ 'Kupaona' in states('input_select.ot_mjerac_soba') }}
+          {% elif trigger.id == 'provjera' %}
+            {% set od = states('input_datetime.ot_mjerac_privremena_od') | as_datetime(none) %}
+            {% set a = today_at(states('input_datetime.ot_dan_od')) %}
+            {% set b = today_at(states('input_datetime.ot_dan_do')) %}
+            {% set ns = namespace(z=none) %}
+            {% for x in [a, b, a - timedelta(days=1), b - timedelta(days=1)] %}
+              {% if x <= now() and (ns.z is none or x > ns.z) %}{% set ns.z = x %}{% endif %}
+            {% endfor %}
+            {{ od is not none and ns.z is not none and (od | as_local) < ns.z }}
+          {% else %}true{% endif %}
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ot_mjerac_privremena_aktivna
+      - action: logbook.log
+        data:
+          name: "Mjerač"
+          message: >-
+            privremena zadana {{ states('input_number.ot_mjerac_privremena') }} °C završila, natrag na raspored
+            ({{ states('input_select.ot_mjerac_soba') }})
+
+  # 24.11.: radijator kod mjerača zatvoren / pritvoren (bedroom3 14.–24.11.: rad. polaz 40–46, povrat ≈ soba + 2
+  # ili polaz ~28 dok kotao daje 49) → stara logika je cijeli dan dizala polaz za +4 K zbog sobe koja toplinu ne
+  # može dobiti. Pravila ista kao jezgra/smetnje.py (replay 3.–24.11.: 3.–13.11. bez lažnih).
+  - id: ot_radijator_smetnja
+    alias: "Mjerač – radijator zatvoren/pritvoren"
+    mode: queued
+    triggers:
+      # kotao grije (sonda > soba + 20, pumpa vrti) i radijator ne prima vodu – 15 min
+      - trigger: template
+        id: "on"
+        value_template: >-
+          {% set s = states('sensor.mjerac_cijevi_soba') | float(none) %}
+          {% set rp = states('sensor.mjerac_cijevi_radijator_polaz') | float(none) %}
+          {% set rr = states('sensor.mjerac_cijevi_radijator_povrat') | float(none) %}
+          {% set k = states('sensor.grijanje_kotao_polaz_sonda_na_cijevi') | float(none) %}
+          {{ is_state('binary_sensor.ot_sobni_termostat_aktivan', 'on') and is_state('binary_sensor.pumpa_radi', 'on')
+             and none not in [s, rp, rr, k] and k > s + 20
+             and (rr < s + 4 or rp < s + 5 or (rp < k - 15 and rp < s + 12)) }}
+        for: "00:15:00"
+      # radijator opet prima vodu: povrat > soba + 8 i polaz > soba + 15
+      - trigger: template
+        id: "off"
+        value_template: >-
+          {% set s = states('sensor.mjerac_cijevi_soba') | float(none) %}
+          {% set rp = states('sensor.mjerac_cijevi_radijator_polaz') | float(none) %}
+          {% set rr = states('sensor.mjerac_cijevi_radijator_povrat') | float(none) %}
+          {{ none not in [s, rp, rr] and rr > s + 8 and rp > s + 15 }}
+        for: "00:01:00"
+      - trigger: state
+        id: reset
+        entity_id: input_select.ot_mjerac_soba
+      - trigger: state
+        id: reset
+        entity_id: binary_sensor.ot_sobni_termostat_aktivan
+        to: "off"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ (trigger.id == 'on') != is_state('input_boolean.ot_radijator_smetnja', 'on') }}
+    actions:
+      - action: "{{ 'input_boolean.turn_on' if trigger.id == 'on' else 'input_boolean.turn_off' }}"
+        target:
+          entity_id: input_boolean.ot_radijator_smetnja
+      - action: logbook.log
+        data:
+          name: "Mjerač"
+          message: >-
+            {% if trigger.id == 'on' %}radijator kod mjerača ({{ states('input_select.ot_mjerac_soba') }}) zatvoren/pritvoren
+            (rad. polaz {{ states('sensor.mjerac_cijevi_radijator_polaz') | float(0) | round(1) }}, povrat
+            {{ states('sensor.mjerac_cijevi_radijator_povrat') | float(0) | round(1) }}, soba
+            {{ states('sensor.mjerac_cijevi_soba') | float(0) | round(1) }}) – soba ne diže polaz, grije po krivulji
+            {% else %}radijator kod mjerača opet prima vodu – soba ponovno korigira polaz{% endif %}
+
+  # Ekran mjerača: noću (noćni period) noćni način – crn ekran, dodir ga budi na 30 s.
+  - id: ot_ekran_nocni_nacin
+    alias: "Mjerač – ekran noćni način po rasporedu"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.ot_dnevni_period
+        to: ["on", "off"]
+    actions:
+      - action: "{{ 'switch.turn_off' if trigger.to_state.state == 'on' else 'switch.turn_on' }}"
+        target:
+          entity_id: switch.mjerac_cijevi_ekran_nocni_nacin
+
+  # Balansiranje: kad mjerač javi STABILNO, zapiši radijator (logbook "Balansiranje") – jednom po stabilizaciji.
+  - id: ot_balans_zapis
+    alias: "Balansiranje – automatski zapis radijatora"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.mjerac_cijevi_status_mjeraca
+        to: "STABILNO - ZAPISANO"
+      - trigger: state
+        entity_id: sensor.mjerac_cijevi_status_mjeraca
+        to: "STABILNO - ZAPISI"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ot_balansiranje
+        state: "on"
+    actions:
+      - action: logbook.log
+        data:
+          name: "Balansiranje"
+          entity_id: input_select.ot_mjerac_soba
+          message: >-
+            {{ states('input_select.ot_mjerac_soba') }}: radijator polaz {{ states('sensor.mjerac_cijevi_radijator_polaz') | float(0) | round(1) }},
+            povrat {{ states('sensor.mjerac_cijevi_radijator_povrat') | float(0) | round(1) }},
+            razlika {{ states('sensor.mjerac_cijevi_radijator_razlika_polaz_povrat') | float(0) | round(1) }} K;
+            soba {{ states('sensor.mjerac_cijevi_soba') | float(0) | round(1) }};
+            kotao polaz {{ states('sensor.grijanje_kotao_polaz_sonda_na_cijevi') | float(0) | round(1) }} / povrat {{ states('sensor.grijanje_kotao_povrat_sonda_na_cijevi') | float(0) | round(1) }};
+            vani {{ states('sensor.vanjska_temperatura') }}; plamen {{ states('binary_sensor.grijanje_kotao_plamen') }}
+      - action: persistent_notification.create
+        data:
+          notification_id: balans_zadnji
+          title: "Balansiranje – zapisano"
+          message: >-
+            {{ states('input_select.ot_mjerac_soba') }}: razlika {{ states('sensor.mjerac_cijevi_radijator_razlika_polaz_povrat') | float(0) | round(1) }} K
+            (polaz {{ states('sensor.mjerac_cijevi_radijator_polaz') | float(0) | round(1) }}, povrat {{ states('sensor.mjerac_cijevi_radijator_povrat') | float(0) | round(1) }})
+
+  - id: ot_upravljanje_ukljuci
+    alias: "Grijanje OT – uključi HA upravljanje"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ot_upravljanje_ha
+        to: "on"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.grijanje_kotao_fail_safe_zahtijevaj_vezu_s_home_assistantom
+      - action: number.set_value
+        target:
+          entity_id: number.grijanje_kotao_zadani_polaz
+        data:
+          value: "{{ states('input_number.ot_tset_kotlu') | float(55) }}"
+      - action: number.set_value
+        target:
+          entity_id: number.grijanje_kotao_max_modulacija
+        data:
+          value: 100
+      - action: "switch.turn_{{ 'on' if is_state('binary_sensor.ot_kotao_grije_ha', 'on') else 'off' }}"
+        target:
+          entity_id: switch.grijanje_kotao_grijanje_dozvoljeno_ot
+      - action: switch.turn_off
+        target:
+          entity_id: switch.grijanje_kotao_rucno_ostani_na_termostatu
+      - delay: "00:00:02"
+      - action: button.press
+        target:
+          entity_id: button.grijanje_kotao_pokusaj_ot_odmah
+      - action: persistent_notification.create
+        data:
+          notification_id: ot_upravljanje
+          title: "Grijanje: HA upravlja kotlom"
+          message: "Kotao prelazi na OpenTherm. Za povratak na Salus isključi 'Grijanje: HA upravlja kotlom'."
+
+  - id: ot_upravljanje_iskljuci
+    alias: "Grijanje OT – isključi HA upravljanje (natrag na termostat)"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ot_upravljanje_ha
+        to: "off"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.grijanje_kotao_rucno_ostani_na_termostatu
+      - action: switch.turn_off
+        target:
+          entity_id: switch.grijanje_kotao_grijanje_dozvoljeno_ot
+      - action: number.set_value
+        target:
+          entity_id: number.grijanje_kotao_max_modulacija
+        data:
+          value: 100
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: ot_upravljanje
+
+  - id: ot_upravljanje_uskladi
+    alias: "Grijanje OT – usklađivanje polaza, modulacije i rasporeda"
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: state
+        entity_id:
+          - input_number.ot_tset_kotlu
+          - sensor.ot_max_modulacija_ha
+          - binary_sensor.ot_kotao_grije_ha
+          - binary_sensor.ot_naknadni_rad_pumpe
+          - binary_sensor.grijanje_kotao_plamen
+          - input_boolean.ot_pumpa_stalno
+          - timer.ot_proba
+          - binary_sensor.grijanje_kotao_topla_voda_radi
+          - input_boolean.pg_upravlja        # povratak na staru logiku odmah, ne za minutu
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ot_upravljanje_ha
+        state: "on"
+      # tijekom reloada template-a stanja su na trenutak 'unavailable' – tada NIŠTA ne šalji kotlu
+      # (3.11.: reload -> t_set 20 na sekundu -> kotao ugasio plamen i čekao svojih 5 min)
+      - condition: template
+        value_template: >-
+          {{ states('binary_sensor.ot_kotao_grije_ha') in ['on', 'off']
+             and states('binary_sensor.ot_naknadni_rad_pumpe') in ['on', 'off']
+             and states('binary_sensor.ot_grijanje_treba_ha') in ['on', 'off'] }}
+      # 6.11.: dok NOVA JEZGRA (pametno_grijanje) upravlja i javlja se (< 5 min), stara logika ne šalje
+      # ništa. Ako nova zapne/padne ili se prekidač isključi → stara odmah (odnosno nakon 5 min) preuzme.
+      - condition: template
+        value_template: >-
+          {% set z = state_attr('sensor.pametno_grijanje_upravljanje', 'zadnja_naredba') %}
+          {{ not (is_state('input_boolean.pg_upravlja', 'on')
+                  and state_attr('sensor.pametno_grijanje_upravljanje', 'upravlja') == true
+                  and z is not none and (now() - as_datetime(z)).total_seconds() < 300) }}
+    actions:
+      - variables:
+          # grije -> visok t_set (55); naknadni rad -> 20 °C (plamen ne pali, pumpa vrti); inače svejedno (CH off)
+          polaz: "{{ states('input_number.ot_tset_kotlu') | float(55) if is_state('binary_sensor.ot_kotao_grije_ha', 'on') else 20 }}"
+          # B1KA (kao B1HG) NE PALI plamen ako je max. modulacija niska (2.11.: 2 % -> 7 min bez paljenja).
+          # Zato: dok plamen ne gori -> 100 %, čim gori -> ograničenje iz izračuna.
+          # ID14 vrijedi i za TOPLU VODU (2.11.: TV 100 % -> 0 % za ~10–25 s uz max 0 %) -> kod TV uvijek 100 %.
+          modul: >-
+            {{ states('sensor.ot_max_modulacija_ha') | float(none)
+               if is_state('binary_sensor.grijanje_kotao_plamen', 'on') and not is_state('binary_sensor.grijanje_kotao_topla_voda_radi', 'on')
+               else 100 }}
+          # CH ON = pumpa vrti (s t_set 20 bez plamena). Pumpa stalno: dok raspored traži grijanje.
+          treba: >-
+            {{ is_state('binary_sensor.ot_kotao_grije_ha', 'on') or is_state('binary_sensor.ot_naknadni_rad_pumpe', 'on')
+               or (is_state('input_boolean.ot_pumpa_stalno', 'on') and is_state('binary_sensor.ot_grijanje_treba_ha', 'on'))
+               or is_state('timer.ot_proba', 'active') }}
+      - if:
+          - condition: template
+            value_template: >-
+              {{ polaz is not none and (polaz - states('number.grijanje_kotao_zadani_polaz') | float(0)) | abs >= 0.5 }}
+        then:
+          - action: number.set_value
+            target:
+              entity_id: number.grijanje_kotao_zadani_polaz
+            data:
+              value: "{{ polaz }}"
+      - if:
+          - condition: template
+            value_template: >-
+              {{ modul is not none and (modul - states('number.grijanje_kotao_max_modulacija') | float(0)) | abs >= 2 }}
+        then:
+          - action: number.set_value
+            target:
+              entity_id: number.grijanje_kotao_max_modulacija
+            data:
+              value: "{{ modul }}"
+      - if:
+          - condition: template
+            value_template: "{{ treba != is_state('switch.grijanje_kotao_grijanje_dozvoljeno_ot', 'on') }}"
+        then:
+          - action: "switch.turn_{{ 'on' if treba else 'off' }}"
+            target:
+              entity_id: switch.grijanje_kotao_grijanje_dozvoljeno_ot
+
+  # PROBA + MODEL (kad "Pumpa stalno" = OFF): kad dođe vrijeme, pumpa vrti N min ("prvo pumpa").
+  # Ako je voda ispod granice, "OT kotao grije" sam pali plamen (pumpa je već vrtjela dovoljno).
+  - id: ot_proba_start
+    alias: "Grijanje OT – probna vrtnja pumpe (start)"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ot_upravljanje_ha
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.ot_pumpa_stalno
+        state: "off"
+      - condition: state
+        entity_id: binary_sensor.ot_grijanje_treba_ha
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.ot_kotao_grije_ha
+        state: "off"
+      - condition: state
+        entity_id: binary_sensor.ot_naknadni_rad_pumpe
+        state: "off"
+      - condition: state
+        entity_id: timer.ot_proba
+        state: "idle"
+      - condition: template
+        value_template: "{{ now() >= as_datetime(states('input_datetime.ot_sljedeca_proba'), now()) | as_local }}"
+    actions:
+      - action: timer.start
+        target:
+          entity_id: timer.ot_proba
+        data:
+          duration: "{{ (states('input_number.ot_pumpa_prvo_min') | float(2) * 60 + 30) | int }}"
+
+  # Kraj mjerenja (kraj probe ILI kraj naknadnog rada – pumpa je upravo vrtjela): zapiši polaz,
+  # izračunaj brzinu hlađenja od prošlog mjerenja i zakaži sljedeću probu = (polaz − "pali ispod") / hlađenje.
+  - id: ot_proba_kraj
+    alias: "Grijanje OT – mjerenje i model (kraj probe / naknadnog rada)"
+    mode: queued
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.ot_proba
+      - trigger: state
+        entity_id: binary_sensor.ot_naknadni_rad_pumpe
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ot_upravljanje_ha
+        state: "on"
+    actions:
+      - variables:
+          t: "{{ states('sensor.grijanje_kotao_polaz_sonda_na_cijevi') | float(none) }}"
+          prev: "{{ states('input_number.ot_zadnja_proba_temp') | float(0) }}"
+          dt_min: >-
+            {{ ((now() - (as_datetime(states('input_datetime.ot_zadnja_proba'), now() - timedelta(days=1)) | as_local)).total_seconds() / 60) | round(1) }}
+          stara: "{{ states('input_number.ot_hladenje_k_min') | float(0) }}"
+          # nova brzina samo ako je mjerenje smisleno (3–180 min razmaka, voda se hladila); izglađeno 50/50 sa starom
+          brzina: >-
+            {% if t is not none and prev > 0 and 3 <= dt_min <= 180 and prev > t %}
+              {% set nova = (prev - t) / dt_min %}
+              {{ ((nova + stara) / 2 if stara > 0 else nova) | round(3) }}
+            {% else %}{{ stara }}{% endif %}
+          granica: "{{ states('sensor.ot_pali_ispod_ha') | float(40) }}"
+          # dnevni ili noćni razmak (noću minimalni plamen ubaci previše topline → duže pauze)
+          dan: "{{ is_state('binary_sensor.ot_dnevni_period', 'on') }}"
+          rmin: >-
+            {{ states('input_number.ot_proba_razmak_min' if dan else 'input_number.ot_proba_razmak_min_noc') | float(10 if dan else 30) }}
+          rmax: >-
+            {{ states('input_number.ot_proba_razmak_max' if dan else 'input_number.ot_proba_razmak_max_noc') | float(30 if dan else 90) }}
+          razmak: >-
+            {% set b = brzina | float(0) %}
+            {% if t is none %}{{ rmin }}
+            {% elif t <= granica and dan %}
+              {# voda već hladna: proba neka počne tako da pumpa ima 'prvo_min' kad istekne min. pauza → plamen odmah #}
+              {% set g = states.binary_sensor.ot_kotao_grije_ha %}
+              {% set minp = states('input_number.ot_min_pauza') | float(10) %}
+              {% set prvo = states('input_number.ot_pumpa_prvo_min') | float(2) %}
+              {% set do_kraja = ((g.last_changed + timedelta(minutes=minp) - now()).total_seconds() / 60) if g is not none and g.state == 'off' else 0 %}
+              {{ [1, (do_kraja - prvo) | round(0, 'ceil')] | max | int }}
+            {% elif t <= granica %}{{ rmin }}
+            {% elif b > 0.01 %}{{ [rmin, [rmax, (t - granica) / b] | min] | max | round(0) }}
+            {% else %}{{ rmax }}{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ t is not none }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ot_zadnja_proba_temp
+            data:
+              value: "{{ t }}"
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.ot_zadnja_proba
+            data:
+              datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ot_hladenje_k_min
+            data:
+              value: "{{ brzina | float(0) }}"
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.ot_sljedeca_proba
+        data:
+          datetime: "{{ (now() + timedelta(minutes=razmak | float(5))).strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: logbook.log
+        data:
+          name: "Model grijanja"
+          message: >-
+            polaz {{ t }} °C, prošlo {{ prev }} °C prije {{ dt_min }} min, hlađenje {{ brzina }} K/min,
+            granica {{ granica }} °C → sljedeća proba za {{ razmak }} min ({{ 'dan' if dan else 'noć' }})
+
+  # Početak dana: proba zakazana po noćnom razmaku ne smije odgoditi jutarnje grijanje →
+  # ako je sljedeća proba dalje od dnevnog najkraćeg razmaka, pomakni je na sad + 1 min.
+  - id: ot_proba_pocetak_dana
+    alias: "Grijanje OT – početak dana: proba odmah"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.ot_dnevni_period
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ot_upravljanje_ha
+        state: "on"
+      - condition: template
+        value_template: >-
+          {% set s = as_datetime(states('input_datetime.ot_sljedeca_proba')) %}
+          {{ s is none or (s | as_local) > now() + timedelta(minutes=1) }}
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.ot_sljedeca_proba
+        data:
+          datetime: "{{ (now() + timedelta(minutes=1)).strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: logbook.log
+        data:
+          name: "Model grijanja"
+          message: "početak dana → proba za 1 min"

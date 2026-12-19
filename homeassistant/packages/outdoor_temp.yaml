@@ -1,0 +1,64 @@
+# Dodatak za /config/configuration.yaml (pripremljeno 30.10.2026.).
+# Claude ga dodaje nakon instalacije (File editor ili Samba), pa provjera konfiguracije i restart.
+
+# Povijest: detaljni zapisi 90 dana (za analizu grijanja). Dugoročne statistike
+# (satni prosjek/min/max) HA ionako čuva zauvijek za senzore sa state_class.
+recorder:
+  purge_keep_days: 90
+  commit_interval: 30
+
+template:
+  - sensor:
+      # Vanjska temperatura.
+      # 26.11.: ugrađen ispravan kotlov senzor (Centrometal NTC 5K, SZ zid bez zimskog sunca) →
+      # GLAVNI je kotlov senzor (OT), met.no rezerva: kad kotlov nije dostupan (OT prekid, ESP na
+      # termostatu), izvan −35…45 ili odstupa od met.no > 5 K (kvar senzora/kabela).
+      # (4.–26.11. bilo obrnuto: met.no glavni, kotao + razlika rezerva – stari senzor bio krivi tip.)
+      - name: "Vanjska temperatura"
+        unique_id: vanjska_temperatura_met
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set m = state_attr('weather.forecast_home', 'temperature') %}
+          {% set k = states('sensor.grijanje_kotao_vanjska_temperatura_kotao') | float(none) %}
+          {% set k_ok = k is not none and -35 < k < 45 and (m is not number or (k - m) | abs <= 5) %}
+          {% if k_ok %}{{ k | round(1) }}
+          {% elif m is number %}{{ m }}
+          {% else %}{{ this.state }}{% endif %}
+        availability: >-
+          {{ state_attr('weather.forecast_home', 'temperature') is number
+             or states('sensor.grijanje_kotao_vanjska_temperatura_kotao') | float(none) is not none }}
+        attributes:
+          izvor: >-
+            {% set m = state_attr('weather.forecast_home', 'temperature') %}
+            {% set k = states('sensor.grijanje_kotao_vanjska_temperatura_kotao') | float(none) %}
+            {% if k is not none and -35 < k < 45 and (m is not number or (k - m) | abs <= 5) %}kotao (OT)
+            {% elif k is not none and m is number %}met.no (kotao odstupa > 5 K)
+            {% elif m is number %}met.no (kotao nedostupan)
+            {% else %}zadnja vrijednost{% endif %}
+          razlika: >-
+            {% set m = state_attr('weather.forecast_home', 'temperature') %}
+            {% set k = states('sensor.grijanje_kotao_vanjska_temperatura_kotao') | float(none) %}
+            {% set r = (this.attributes.razlika | default(0)) | float(0) %}
+            {% if m is number and k is not none %}{{ (0.8 * r + 0.2 * (m - k)) | round(2) }}{% else %}{{ r }}{% endif %}
+
+      # Grijanje radi (procjena iz sondi, dok je kotao na termostatu i OT "Plamen" nije dostupan):
+      # isto pravilo kao u analizi bilježnika – razlika polaz–povrat ≥ 4 K.
+  - binary_sensor:
+      - name: "Grijanje radi (procjena iz sondi)"
+        unique_id: grijanje_radi_procjena
+        device_class: heat
+        state: "{{ states('sensor.grijanje_kotao_razlika_polaz_povrat') | float(0) >= 4 }}"
+        delay_off: "00:01:30"
+
+# Koliko je grijanje radilo danas (h) – iz procjene gore.
+sensor:
+  - platform: history_stats
+    name: "Grijanje danas (h)"
+    unique_id: grijanje_danas_h
+    entity_id: binary_sensor.grijanje_radi_procjena_iz_sondi
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"

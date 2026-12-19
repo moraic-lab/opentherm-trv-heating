@@ -1,0 +1,319 @@
+# SIMULACIJA soba i termostatskih glava (30.10.2026.) – u HA: /config/packages/sobe.yaml
+# Trenutnu i željenu temperaturu upisuješ RUČNO; HA pokazuje bi li glava bila otvorena (on/off s histerezom),
+# bi li kotao dobio zahtjev i koliki bi bio polaz po krivulji. NIŠTA od ovoga ne upravlja kotlom.
+# Kad stignu Sonoff glave: "trenutna" postaje senzor glave, a logika ostaje ista.
+# Datoteka se izrađuje skriptom (ha/sobe-simulacija.yaml je izvor) – mijenjati ovdje pa kopirati u HA.
+
+input_number:
+  glave_histereza_otvori:
+    name: "Glava otvara kad je soba hladnija za"
+    min: 0.1
+    max: 1.5
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:thermometer-chevron-down
+  glave_histereza_zatvori:
+    name: "Glava zatvara kad je soba toplija za"
+    min: 0.0
+    max: 1.0
+    step: 0.1
+    unit_of_measurement: K
+    mode: box
+    icon: mdi:thermometer-chevron-up
+  krivulja_polaz_pri_plus10:
+    name: "Krivulja: polaz pri +10 °C vani"
+    min: 25
+    max: 60
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:chart-line
+  krivulja_polaz_pri_minus10:
+    name: "Krivulja: polaz pri −10 °C vani"
+    min: 30
+    max: 70   # 9.12.: zimska krivulja (bilo 55)
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:chart-line
+  kuhinja_trenutna:
+    name: "Kuhinja – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  kuhinja_zeljena:
+    name: "Kuhinja – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  boravak_trenutna:
+    name: "Dnevni boravak – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  boravak_zeljena:
+    name: "Dnevni boravak – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  hodnik_trenutna:
+    name: "Hodnik – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  hodnik_zeljena:
+    name: "Hodnik – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  kupaona_trenutna:
+    name: "Kupaona – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  kupaona_zeljena:
+    name: "Kupaona – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  bedroom1_trenutna:
+    name: "bedroom1 – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  bedroom1_zeljena:
+    name: "bedroom1 – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  bedroom2_trenutna:
+    name: "bedroom2 – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  bedroom2_zeljena:
+    name: "bedroom2 – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+  bedroom3_trenutna:
+    name: "bedroom3 – trenutna"
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer
+  bedroom3_zeljena:
+    name: "bedroom3 – željena"
+    min: 5
+    max: 25
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermostat
+
+template:
+  - binary_sensor:
+      # Glava on/off s histerezom: OTVARA kad je soba < željena − "otvori",
+      # ostaje otvorena dok soba ne dosegne željena + "zatvori", tada ZATVARA (između: zadržava stanje).
+      # Boravak ima 2 radijatora (JJI i ZJZ) – obje glave prate istu sobu.
+      - name: "Glava kuhinja"
+        unique_id: glava_kuhinja_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.kuhinja_trenutna') | float(none) %}
+          {% set z = states('input_number.kuhinja_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "kuhinja"
+          razlika_K: "{{ (states('input_number.kuhinja_trenutna') | float(0) - states('input_number.kuhinja_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava boravak JJI"
+        unique_id: glava_boravak_jji_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.boravak_trenutna') | float(none) %}
+          {% set z = states('input_number.boravak_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "boravak"
+          razlika_K: "{{ (states('input_number.boravak_trenutna') | float(0) - states('input_number.boravak_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava boravak ZJZ"
+        unique_id: glava_boravak_zjz_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.boravak_trenutna') | float(none) %}
+          {% set z = states('input_number.boravak_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "boravak"
+          razlika_K: "{{ (states('input_number.boravak_trenutna') | float(0) - states('input_number.boravak_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava hodnik 1b"
+        unique_id: glava_hodnik_1b_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.hodnik_trenutna') | float(none) %}
+          {% set z = states('input_number.hodnik_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "hodnik"
+          razlika_K: "{{ (states('input_number.hodnik_trenutna') | float(0) - states('input_number.hodnik_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava kupaona"
+        unique_id: glava_kupaona_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.kupaona_trenutna') | float(none) %}
+          {% set z = states('input_number.kupaona_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "kupaona"
+          razlika_K: "{{ (states('input_number.kupaona_trenutna') | float(0) - states('input_number.kupaona_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava bedroom1"
+        unique_id: glava_bedroom1_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.bedroom1_trenutna') | float(none) %}
+          {% set z = states('input_number.bedroom1_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "bedroom1"
+          razlika_K: "{{ (states('input_number.bedroom1_trenutna') | float(0) - states('input_number.bedroom1_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava bedroom2"
+        unique_id: glava_bedroom2_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.bedroom2_trenutna') | float(none) %}
+          {% set z = states('input_number.bedroom2_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "bedroom2"
+          razlika_K: "{{ (states('input_number.bedroom2_trenutna') | float(0) - states('input_number.bedroom2_zeljena') | float(0)) | round(1) }}"
+      - name: "Glava bedroom3"
+        unique_id: glava_bedroom3_sim
+        device_class: opening
+        icon: mdi:radiator
+        state: >-
+          {% set t = states('input_number.bedroom3_trenutna') | float(none) %}
+          {% set z = states('input_number.bedroom3_zeljena') | float(none) %}
+          {% set ho = states('input_number.glave_histereza_otvori') | float(0.3) %}
+          {% set hz = states('input_number.glave_histereza_zatvori') | float(0.2) %}
+          {% if t is none or z is none %}false
+          {% elif t < z - ho %}true
+          {% elif t >= z + hz %}false
+          {% else %}{{ is_state(this.entity_id, 'on') }}{% endif %}
+        attributes:
+          soba: "bedroom3"
+          razlika_K: "{{ (states('input_number.bedroom3_trenutna') | float(0) - states('input_number.bedroom3_zeljena') | float(0)) | round(1) }}"
+      - name: "Zahtjev kotlu (simulacija)"
+        unique_id: zahtjev_kotlu_sim
+        device_class: heat
+        state: "{{ ['binary_sensor.glava_kuhinja', 'binary_sensor.glava_boravak_jji', 'binary_sensor.glava_boravak_zjz', 'binary_sensor.glava_hodnik_1b', 'binary_sensor.glava_kupaona', 'binary_sensor.glava_bedroom1', 'binary_sensor.glava_bedroom2', 'binary_sensor.glava_bedroom3'] | select('is_state', 'on') | list | count > 0 }}"
+
+  - sensor:
+      - name: "Otvorenih glava (simulacija)"
+        unique_id: otvorenih_glava_sim
+        unit_of_measurement: "od 8"
+        icon: mdi:radiator
+        state: "{{ ['binary_sensor.glava_kuhinja', 'binary_sensor.glava_boravak_jji', 'binary_sensor.glava_boravak_zjz', 'binary_sensor.glava_hodnik_1b', 'binary_sensor.glava_kupaona', 'binary_sensor.glava_bedroom1', 'binary_sensor.glava_bedroom2', 'binary_sensor.glava_bedroom3'] | select('is_state', 'on') | list | count }}"
+        attributes:
+          otvorene: "{{ ['binary_sensor.glava_kuhinja', 'binary_sensor.glava_boravak_jji', 'binary_sensor.glava_boravak_zjz', 'binary_sensor.glava_hodnik_1b', 'binary_sensor.glava_kupaona', 'binary_sensor.glava_bedroom1', 'binary_sensor.glava_bedroom2', 'binary_sensor.glava_bedroom3'] | select('is_state', 'on') | map('state_attr', 'friendly_name') | join(', ') }}"
+
+      # Krivulja: pravac kroz (+10 °C, P10) i (−10 °C, P−10), ograničen na 30–55 °C (granice B1KA).
+      - name: "Polaz po krivulji (simulacija)"
+        unique_id: polaz_po_krivulji_sim
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {% set v = states('sensor.vanjska_temperatura') | float(none) %}
+          {% set p10 = states('input_number.krivulja_polaz_pri_plus10') | float(40) %}
+          {% set pm10 = states('input_number.krivulja_polaz_pri_minus10') | float(55) %}
+          {% if v is none %}none{% else %}
+          {{ [30, [55, p10 + (10 - v) * (pm10 - p10) / 20] | min] | max | round(1) }}{% endif %}
+        availability: "{{ states('sensor.vanjska_temperatura') | is_number }}"
+
+      - name: "Kotao bi sada (simulacija)"
+        unique_id: kotao_bi_sada_sim
+        icon: mdi:fire
+        state: >-
+          {% if is_state('binary_sensor.zahtjev_kotlu_simulacija', 'on') %}grije, polaz {{ states('sensor.polaz_po_krivulji_simulacija') }} °C
+          {% else %}miruje (sve glave zatvorene){% endif %}

@@ -1,0 +1,1180 @@
+# ESP32 D1 Mini + DIYLESS Master OpenTherm Shield – kotao Viessmann Vitodens 100-W B1KA
+# Verzija 4 (25.10.2026.) – "konačna" za samostalni rad i spajanje na Home Assistant (korak 6).
+# v4.1 (26.10.): OT 1 min nakon restarta, povratak na Wi-Fi _plus.
+# v4.2 (26.10.): opis kodova grešaka (greske.h), povijest grešaka, detektor gašenja ispod zadane,
+#                zaštita od smrzavanja (OT: polaz < 8 °C -> grijanje na 20 °C), brojač od servisa.
+#
+# Pinovi: OT in GPIO21, OT out GPIO22 (DIYLESS), sonde DS18B20 GPIO18,
+#         relej 1 (termostat) GPIO26 = DESNI relej, relej 2 (OpenTherm linija) GPIO19 = LIJEVI relej.
+#
+# Relej 1: NC u SERIJI s postojećim on/off termostatom na X1 (termostat NO -> R1 COM, R1 NC -> X1.1).
+#          Miruje = termostat spojen (stanje kao prije projekta). Uključen = X1 otvoren (kako upute traže za OT).
+# Relej 2: NO u OpenTherm liniji (X21 1–2). Miruje = OT odspojen. Uključen = OT spojen.
+# ESP bez struje / reset / kvar = oba releja miruju = kotao radi točno kao prije projekta.
+#
+# Redoslijed:  ulaz u OT: R1 on -> odmak -> R2 on -> čeka odgovor kotla -> OT
+#              izlaz:     R2 off -> odmak -> R1 off -> termostat
+#              povratak:  pokušaj najranije nakon "Čekanje prije pokušaja OT" u termostat načinu
+#
+# Što B1KA podržava preko OT (sken 25.10.2026.): ID 3, 5, 6, 17, 25, 26, 27, 48, 49, 56, 57, 125, 127.
+#   - zadana topla voda (ID56) se MOŽE upisati; nakon prekida OT kotao se uz A9 sam vraća na gumb
+#   - max. polaz (ID57) samo čitanje; reset (ID4), TSP, povijest grešaka, snaga (ID15), povrat (ID28) NE
+#   - OEM kod greške = kod s displeja u hex (F4 = 244)
+#   - kotao ima vlastitu pauzu paljenja (~5 min između dva paljenja za grijanje)
+
+esphome:
+  name: grijanje-kotao
+  friendly_name: Grijanje kotao
+  # build_path: <your build folder>
+  includes:
+    - greske.h          # opisi kodova smetnji iz servisnih uputa
+
+esp32:
+  board: wemos_d1_mini32
+
+preferences:
+  flash_write_interval: 15min   # brojila se spremaju u flash svakih 15 min
+
+logger:
+  level: DEBUG
+  logs:
+    opentherm: INFO     # inače svaki OT upit puni log
+
+# Veza s Home Assistantom (korak 6). Dok HA ne postoji, ESP radi samostalno.
+api:
+  encryption:
+    key: !secret api_key
+  reboot_timeout: 0s    # BEZ ovoga ESP bi se restartao svakih 15 min dok HA nije spojen
+
+wifi:
+  networks:             # 2.12.2026. glavni ruter ima prednost; ostale mreže su rezerva
+    - ssid: !secret wifi_ssid_ht
+      password: !secret wifi_pass_ht
+      priority: 10
+    - ssid: !secret wifi_ssid_htplus  # pojačivač (ista lozinka kao ruter)
+      password: !secret wifi_pass_ht
+      priority: 20
+    - ssid: !secret wifi_ssid_plus
+      password: !secret wifi_pass_plus
+      priority: 10
+    - ssid: !secret wifi_ssid_glavna
+      password: !secret wifi_pass_glavna
+      priority: 0
+  reboot_timeout: 0s    # bez Wi-Fi-ja ESP radi dalje (fail-safe je lokalan), ne restarta se
+  ap:                   # rezerva ako nijedna mreža ne radi
+    ssid: "Grijanje-ESP"
+    password: !secret ap_password
+
+captive_portal:
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Zagreb
+    on_time:
+      - seconds: 0
+        minutes: 0
+        hours: 0
+        then:
+          - lambda: |-
+              id(starts_today) = 0;
+              id(sec_today) = 0;
+              id(kwh_today) = 0;
+              id(ispod_today) = 0;
+
+web_server:
+  port: 80
+  version: 3
+  local: true          # skripta stranice je u ESP-u, radi i bez interneta
+  auth:
+    type: basic
+    username: !secret web_username
+    password: !secret web_password
+  sorting_groups:
+    - id: g_nacin
+      name: "Način rada i releji"
+      sorting_weight: 10
+    - id: g_upr
+      name: "Ručno upravljanje kotlom"
+      sorting_weight: 20
+    - id: g_stanje
+      name: "Kotao – stanje"
+      sorting_weight: 30
+    - id: g_sonde
+      name: "Sonde na cijevima"
+      sorting_weight: 40
+    - id: g_stat
+      name: "Statistika (broji ESP)"
+      sorting_weight: 50
+    - id: g_info
+      name: "Kotao – podaci i dijagnostika"
+      sorting_weight: 60
+    - id: g_postavke
+      name: "Postavke fail-safea i zaštite"
+      sorting_weight: 70
+    - id: g_test
+      name: "Test (samo na stolu)"
+      sorting_weight: 80
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+globals:
+  # --- releji / fail-safe ---
+  - id: ot_last_ok          # millis() zadnjeg ispravnog odgovora kotla (0 = nikad)
+    type: uint32_t
+    initial_value: '0'
+  - id: ha_last_ok          # millis() zadnjeg trenutka kad je HA bio spojen
+    type: uint32_t
+    initial_value: '0'
+  - id: rstate              # 0 TERMOSTAT, 1 ULAZ, 2 POKUŠAJ, 3 OPENTHERM, 4 IZLAZ
+    type: int
+    initial_value: '0'
+  - id: state_since
+    type: uint32_t
+    initial_value: '0'
+  - id: prvi_pokusaj         # true do prvog pokušaja OT nakon restarta -> čeka se samo 1 min
+    type: bool
+    initial_value: 'true'
+  # --- Wi-Fi: povratak na _plus ---
+  - id: plus_check_at        # millis() zadnje provjere
+    type: uint32_t
+    initial_value: '0'
+  - id: plus_scan_at         # millis() pokrenutog pretraživanja (0 = ne čeka)
+    type: uint32_t
+    initial_value: '0'
+  - id: plus_switch_at       # millis() zadnjeg prespajanja (0 = nikad)
+    type: uint32_t
+    initial_value: '0'
+  - id: wifi_enable_at       # millis() kad ponovno uključiti Wi-Fi (0 = ništa)
+    type: uint32_t
+    initial_value: '0'
+  - id: test1_until
+    type: uint32_t
+    initial_value: '0'
+  - id: test2_until
+    type: uint32_t
+    initial_value: '0'
+  # --- statistika plamenika (pamti se u flashu) ---
+  - id: starts_ch
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: starts_dhw
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: sec_ch
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: sec_dhw
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: kwh_total
+    type: float
+    restore_value: yes
+    initial_value: '0'
+  - id: starts_today
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: sec_today
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: kwh_today
+    type: float
+    restore_value: yes
+    initial_value: '0'
+  - id: kw_now
+    type: float
+    initial_value: '0'
+  - id: flame_prev
+    type: bool
+    initial_value: 'false'
+  - id: burn_is_dhw
+    type: bool
+    initial_value: 'false'
+  - id: ch_off_at           # millis() kad se ugasio plamen grijanja (za našu pauzu)
+    type: uint32_t
+    initial_value: '0'
+  - id: last_flame_off
+    type: uint32_t
+    initial_value: '0'
+  - id: ign_log
+    type: std::string
+    initial_value: '""'
+  # --- gašenje plamena ispod zadane (upute str. 54: recirkulacija dimnih plinova / tlak plina) ---
+  - id: ispod_cnt
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: ispod_today
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  # --- povijest grešaka: 10 zapisa × [početak (epoch), kraj (epoch, 0 = traje), kod | 0x100] ---
+  - id: err_hist
+    type: std::array<uint32_t, 30>
+    restore_value: yes
+  - id: err_cur             # -2 = još ne znam (nakon pokretanja), -1 = nema greške, inače kod
+    type: int
+    initial_value: '-2'
+  # --- zaštita od smrzavanja (samo u OT načinu) ---
+  - id: frost_active
+    type: bool
+    initial_value: 'false'
+  # --- brojač od zadnjeg servisa ---
+  - id: srv_sec
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: srv_starts
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: srv_epoch           # datum zadnjeg servisa (0 = još nije postavljen)
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  # --- statistika OT veze ---
+  - id: ot_tx
+    type: uint32_t
+    initial_value: '0'
+  - id: ot_rx
+    type: uint32_t
+    initial_value: '0'
+  - id: ot_pct
+    type: float
+    initial_value: 'NAN'
+  # --- dijagnostički sken svih OT ID-jeva ---
+  - id: scan_active
+    type: bool
+    initial_value: 'false'
+  - id: scan_idx
+    type: int
+    initial_value: '1'
+  - id: scan_wait_id
+    type: int
+    initial_value: '-1'
+  - id: scan_wait_since
+    type: uint32_t
+    initial_value: '0'
+  - id: scan_out
+    type: std::string
+    initial_value: '""'
+
+# ======================= OpenTherm =======================
+opentherm:
+  in_pin: GPIO21
+  out_pin: GPIO22
+  ch_enable: true     # zastavica se šalje samo ako je i prekidač "Grijanje dozvoljeno" uključen
+  dhw_enable: true
+  sync_mode: true     # u testu: 99,3 % uspješnih odgovora (bez: ~98 %)
+  before_send:
+    then:
+      - lambda: |-
+          if (id(relej2).state) id(ot_tx)++;
+          // Naša zaštita od čestog paljenja (zadano isključena – kotao ima svoju ~5 min):
+          // za vrijeme pauze šaljemo nizak zadani polaz ("low-off"), plamen ostaje ugašen.
+          if (x.id == 1 && x.type == 1) {
+            uint32_t pause = (uint32_t) id(min_pauza_min).state * 60000UL;
+            if (pause > 0 && id(ch_off_at) != 0 && (millis() - id(ch_off_at)) < pause) x.set_f88(10.0f);
+          }
+          // Zaštita od smrzavanja: grijanje uključeno i polaz 20 °C, bez obzira na HA i prekidač.
+          if (id(frost_active)) {
+            if (x.id == 0 && x.type == 0) x.valueHB |= 0x01;          // CH enable
+            if (x.id == 1 && x.type == 1) x.set_f88(20.0f);           // zadani polaz
+          }
+          // Dijagnostički sken: "posudimo" obični upit za čitanje (nikad status ID0, zadani polaz ID1 ni polaz ID25).
+          if (id(scan_active) && id(scan_wait_id) < 0 && x.type == 0 && x.id != 0 && x.id != 1 && x.id != 25) {
+            x.id = (uint8_t) id(scan_idx); x.valueHB = 0; x.valueLB = 0;
+            id(scan_wait_id) = id(scan_idx); id(scan_wait_since) = millis();
+          }
+  before_process_response:
+    then:
+      - lambda: |-
+          if (id(relej2).state) id(ot_rx)++;
+          if (id(scan_active) && id(scan_wait_id) >= 0 && x.id == id(scan_wait_id)) {
+            char b[24];
+            if (x.type == 4) { snprintf(b, sizeof(b), "%u=%02X%02X ", x.id, x.valueHB, x.valueLB); id(scan_out) += b; }
+            else if (x.type == 6) { snprintf(b, sizeof(b), "%u=inv ", x.id); id(scan_out) += b; }
+            id(scan_wait_id) = -1;
+            id(scan_idx)++;
+            if (id(scan_idx) == 4) id(scan_idx)++;          // ID4 = naredba, ne čitamo
+            if (id(scan_idx) > 127) {
+              id(scan_active) = false;
+              id(scan_result).publish_state(id(scan_out));
+              ESP_LOGI("sken", "%s", id(scan_out).c_str());
+            }
+          }
+
+switch:
+  - platform: opentherm
+    ch_enable:
+      id: ot_ch_en
+      name: "Grijanje dozvoljeno (OT)"
+      restore_mode: RESTORE_DEFAULT_OFF
+      web_server: {sorting_group_id: g_upr, sorting_weight: 10}
+    dhw_enable:
+      name: "Topla voda dozvoljena (OT)"   # B1KA zabranu ignorira; ostavljeno uključeno
+      restore_mode: RESTORE_DEFAULT_ON
+      internal: true
+
+  - platform: gpio
+    id: relej1
+    name: "Relej 1 (izlaz)"
+    pin: GPIO26
+    restore_mode: ALWAYS_OFF
+    internal: true
+
+  - platform: gpio
+    id: relej2
+    name: "Relej 2 (izlaz)"
+    pin: GPIO19
+    restore_mode: ALWAYS_OFF
+    internal: true
+
+  - platform: template
+    id: tvornicki
+    name: "Ručno: ostani na termostatu"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 30}
+
+  - platform: template
+    id: trazi_ha
+    name: "Fail-safe: zahtijevaj vezu s Home Assistantom"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF   # uključiti tek kad HA radi (korak 6)
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 60}
+
+  - platform: template
+    id: sim_ot
+    name: "SIMULACIJA: kotao odgovara"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    web_server: {sorting_group_id: g_test, sorting_weight: 10}
+
+number:
+  - platform: opentherm
+    t_set:
+      id: ot_tset
+      name: "Zadani polaz"
+      min_value: 20
+      max_value: 75
+      initial_value: 40
+      restore_value: true
+      mode: box
+      web_server: {sorting_group_id: g_upr, sorting_weight: 30}
+    max_rel_mod_level:
+      name: "Max. modulacija"
+      min_value: 0
+      max_value: 100
+      initial_value: 100
+      restore_value: true
+      mode: box
+      web_server: {sorting_group_id: g_upr, sorting_weight: 40}
+    t_room_set:
+      name: "Sobna zadana (za kotao)"
+      min_value: 5
+      max_value: 30
+      initial_value: 21
+      restore_value: true
+      mode: box
+      web_server: {sorting_group_id: g_upr, sorting_weight: 50}
+    t_room:
+      name: "Sobna izmjerena (za kotao)"
+      min_value: 0
+      max_value: 40
+      initial_value: 20
+      restore_value: true
+      mode: box
+      web_server: {sorting_group_id: g_upr, sorting_weight: 60}
+    t_dhw_set:
+      name: "Zadana topla voda"
+      min_value: 42        # niže: kotao (min. 6,1 kW) pali/gasi u kratkim ciklusima
+      max_value: 50
+      initial_value: 45
+      restore_value: true
+      mode: box
+      web_server: {sorting_group_id: g_upr, sorting_weight: 70}
+
+  - platform: template
+    id: cekanje_min
+    name: "Čekanje prije pokušaja OT (min)"
+    optimistic: true
+    min_value: 1
+    max_value: 60
+    step: 1
+    initial_value: 10
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 10}
+
+  - platform: template
+    id: odmak_s
+    name: "Odmak između releja (s)"
+    optimistic: true
+    min_value: 1
+    max_value: 60
+    step: 1
+    initial_value: 5
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 20}
+
+  - platform: template
+    id: pokusaj_s
+    name: "Čekanje odgovora kotla (s)"
+    optimistic: true
+    min_value: 10
+    max_value: 600
+    step: 5
+    initial_value: 120
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 30}
+
+  - platform: template
+    id: ot_timeout_s
+    name: "Bez odgovora kotla -> termostat (s)"
+    optimistic: true
+    min_value: 30
+    max_value: 600
+    step: 5
+    initial_value: 120
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 40}
+
+  - platform: template
+    id: min_pauza_min
+    name: "Dodatna pauza plamenika grijanja (min, 0 = isklj.)"
+    optimistic: true
+    min_value: 0
+    max_value: 30
+    step: 1
+    initial_value: 0       # kotao ima svoju ~5 min
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 50}
+
+  - platform: template
+    id: ha_timeout_min
+    name: "Bez Home Assistanta -> termostat (min)"
+    optimistic: true
+    min_value: 5
+    max_value: 120
+    step: 1
+    initial_value: 15
+    restore_value: true
+    mode: box
+    web_server: {sorting_group_id: g_postavke, sorting_weight: 70}
+
+# ======================= Sonde =======================
+one_wire:
+  - platform: gpio
+    pin: GPIO18
+
+sensor:
+  # Adrese očitane 23.10.2026.; polaz = sonda označena trakom.
+  # Treća sonda (vanjska) kasnije: nakon spajanja pročitati adresu iz loga i dodati ovdje.
+  - platform: dallas_temp
+    id: sonda_polaz
+    address: 0x0000000000000000  # CHANGE: your flow probe address
+    name: "Polaz (sonda na cijevi)"
+    update_interval: 10s
+    web_server: {sorting_group_id: g_sonde, sorting_weight: 10}
+  - platform: dallas_temp
+    id: sonda_povrat
+    address: 0x0000000000000001  # CHANGE: your return probe address
+    name: "Povrat (sonda na cijevi)"
+    update_interval: 10s
+    web_server: {sorting_group_id: g_sonde, sorting_weight: 20}
+  - platform: template
+    name: "Razlika polaz – povrat"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: |-
+      if (std::isnan(id(sonda_polaz).state) || std::isnan(id(sonda_povrat).state)) return NAN;
+      return id(sonda_polaz).state - id(sonda_povrat).state;
+    web_server: {sorting_group_id: g_sonde, sorting_weight: 30}
+
+  # --- OpenTherm: samo ono što B1KA stvarno šalje ---
+  - platform: opentherm
+    t_boiler:
+      id: kotao_polaz
+      name: "Polaz"
+      on_value:
+        then:
+          - lambda: 'if (!std::isnan(x)) id(ot_last_ok) = millis();'
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 10}
+    rel_mod_level:
+      id: kotao_mod
+      name: "Modulacija"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 30}
+    t_dhw:
+      id: kotao_tv_temp
+      name: "Topla voda"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 40}
+    t_outside:
+      id: kotao_vanjska
+      name: "Vanjska temperatura (kotao)"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 50}
+    oem_fault_code:
+      id: oem_kod
+      internal: true
+    t_dhw_set:
+      id: kotao_tv_set
+      name: "Zadana topla voda (kotao)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 10}
+    opentherm_version_device:
+      name: "OT verzija kotla"
+      web_server: {sorting_group_id: g_info, sorting_weight: 70}
+    device_type:
+      name: "Tip uređaja (OT)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 80}
+    device_version:
+      name: "Verzija uređaja (OT)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 90}
+    device_id:
+      name: "ID proizvođača (OT)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 100}
+
+  # --- statistika koju broji ESP ---
+  - platform: template
+    name: "Paljenja – grijanje (ukupno)"
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 60s
+    lambda: 'return (float) id(starts_ch);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 10}
+  - platform: template
+    name: "Paljenja – topla voda (ukupno)"
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 60s
+    lambda: 'return (float) id(starts_dhw);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 20}
+  - platform: template
+    name: "Paljenja danas"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: 'return (float) id(starts_today);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 30}
+  - platform: template
+    name: "Rad plamenika – grijanje (h)"
+    unit_of_measurement: "h"
+    accuracy_decimals: 2
+    state_class: total_increasing
+    update_interval: 60s
+    lambda: 'return id(sec_ch) / 3600.0f;'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 40}
+  - platform: template
+    name: "Rad plamenika – topla voda (h)"
+    unit_of_measurement: "h"
+    accuracy_decimals: 2
+    state_class: total_increasing
+    update_interval: 60s
+    lambda: 'return id(sec_dhw) / 3600.0f;'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 50}
+  - platform: template
+    name: "Rad plamenika danas (h)"
+    unit_of_measurement: "h"
+    accuracy_decimals: 2
+    update_interval: 60s
+    lambda: 'return id(sec_today) / 3600.0f;'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 60}
+  - platform: template
+    name: "Snaga kotla – procjena"
+    unit_of_measurement: "kW"
+    device_class: power
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: 'return id(kw_now);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 70}
+  - platform: template
+    name: "Plin danas – procjena"
+    unit_of_measurement: "m³"
+    device_class: gas
+    accuracy_decimals: 2
+    update_interval: 60s
+    lambda: 'return id(kwh_today) / 9.45f;'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 80}
+  - platform: template
+    name: "Plin ukupno – procjena"
+    unit_of_measurement: "m³"
+    device_class: gas
+    state_class: total_increasing
+    accuracy_decimals: 2
+    update_interval: 60s
+    lambda: 'return id(kwh_total) / 9.45f;'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 90}
+  - platform: template
+    name: "OT veza – uspješnost"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 60s
+    lambda: |-
+      if (id(ot_tx) >= 10) id(ot_pct) = 100.0f * id(ot_rx) / id(ot_tx);
+      id(ot_tx) = 0; id(ot_rx) = 0;
+      return id(ot_pct);
+    web_server: {sorting_group_id: g_info, sorting_weight: 2}
+
+  - platform: template
+    name: "Gašenja ispod zadane – danas"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: 'return (float) id(ispod_today);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 92}
+  - platform: template
+    name: "Gašenja ispod zadane – ukupno"
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 60s
+    lambda: 'return (float) id(ispod_cnt);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 94}
+
+  - platform: template
+    name: "Od servisa – rad plamenika"
+    unit_of_measurement: "h"
+    accuracy_decimals: 1
+    update_interval: 60s
+    lambda: 'return id(srv_sec) / 3600.0f;'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 110}
+  - platform: template
+    name: "Od servisa – paljenja"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: 'return (float) id(srv_starts);'
+    web_server: {sorting_group_id: g_stat, sorting_weight: 111}
+  - platform: template
+    name: "Od servisa – dana"
+    unit_of_measurement: "d"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      auto t = id(sntp_time).now();
+      if (!t.is_valid() || id(srv_epoch) == 0) return NAN;
+      return (float) ((uint32_t) t.timestamp - id(srv_epoch)) / 86400.0f;
+    web_server: {sorting_group_id: g_stat, sorting_weight: 112}
+
+  - platform: wifi_signal
+    id: wifi_dbm
+    name: "Wi-Fi signal (dBm)"
+    update_interval: 30s
+    web_server: {sorting_group_id: g_info, sorting_weight: 190}
+  - platform: copy
+    source_id: wifi_dbm
+    name: "Wi-Fi signal (%)"
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    filters:
+      - lambda: 'return std::min(std::max(2.0f * (x + 100.0f), 0.0f), 100.0f);'
+    web_server: {sorting_group_id: g_info, sorting_weight: 191}
+  - platform: uptime
+    name: "Vrijeme rada ESP-a"
+    web_server: {sorting_group_id: g_info, sorting_weight: 200}
+
+binary_sensor:
+  - platform: opentherm
+    flame_on:
+      id: kotao_plamen
+      name: "Plamen"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 1}
+    ch_active:
+      id: kotao_ch
+      name: "Grijanje radi"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 2}
+    dhw_active:
+      id: kotao_tv
+      name: "Topla voda radi"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 3}
+    fault_indication:
+      id: kotao_greska
+      name: "Greška kotla"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 4}
+    flame_fault:
+      id: kotao_gr_plamena
+      name: "Greška plamena"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 6}
+    service_request:
+      id: kotao_servis
+      name: "Zahtjev za servis"
+      web_server: {sorting_group_id: g_stanje, sorting_weight: 7}
+    lockout_reset:
+      id: kotao_blokada
+      name: "Blokada (treba reset)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 130}
+    low_water_pressure:
+      id: kotao_tlak
+      name: "Nizak tlak vode"
+      web_server: {sorting_group_id: g_info, sorting_weight: 140}
+    air_pressure_fault:
+      id: kotao_zrak
+      name: "Greška tlaka zraka"
+      web_server: {sorting_group_id: g_info, sorting_weight: 160}
+    water_over_temp:
+      id: kotao_pregrijavanje
+      name: "Pregrijavanje vode"
+      web_server: {sorting_group_id: g_info, sorting_weight: 170}
+    controller_pump_control_allowed:
+      name: "Kotao dozvoljava termostatu upravljanje pumpom"
+      filters:
+        - invert:          # OT spec: bit 1 = NIJE dozvoljeno (ESPHome prikazuje sirovi bit)
+      web_server: {sorting_group_id: g_info, sorting_weight: 182}
+
+  - platform: template
+    name: "Kotao odgovara (OT)"
+    device_class: connectivity
+    lambda: |-
+      return id(relej2).state && id(ot_last_ok) != 0 &&
+             (millis() - id(ot_last_ok)) < (uint32_t) id(ot_timeout_s).state * 1000UL;
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 20}
+
+  - platform: template
+    name: "Home Assistant spojen"
+    device_class: connectivity
+    lambda: 'return api::global_api_server != nullptr && api::global_api_server->is_connected();'
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 25}
+
+  - platform: template
+    name: "Relej 1: termostat odspojen"
+    lambda: 'return id(relej1).state;'
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 40}
+
+  - platform: template
+    name: "Relej 2: OpenTherm spojen"
+    lambda: 'return id(relej2).state;'
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 50}
+
+button:
+  - platform: template
+    name: "Pokušaj OT odmah"
+    on_press:
+      - lambda: |-
+          if (id(rstate) == 0) { id(state_since) = millis() - 86400000UL; ESP_LOGI("releji", "Ručno: pokušaj OT odmah"); }
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 60}
+
+  - platform: template
+    name: "Test releja 1 (5 s)"
+    on_press:
+      - lambda: |-
+          if (id(rstate) == 0) id(test1_until) = millis() + 5000;
+          else ESP_LOGW("releji", "Test releja moguć samo u načinu TERMOSTAT");
+    web_server: {sorting_group_id: g_test, sorting_weight: 20}
+
+  - platform: template
+    name: "Test releja 2 (5 s)"
+    on_press:
+      - lambda: |-
+          if (id(rstate) == 0) id(test2_until) = millis() + 5000;
+          else ESP_LOGW("releji", "Test releja moguć samo u načinu TERMOSTAT");
+    web_server: {sorting_group_id: g_test, sorting_weight: 30}
+
+  - platform: template
+    name: "Sken: svi OT podaci (1–127)"
+    on_press:
+      - lambda: |-
+          if (id(rstate) != 3) { id(scan_result).publish_state("Odbijeno: kotao nije u OpenTherm načinu"); return; }
+          id(scan_active) = true; id(scan_idx) = 1; id(scan_wait_id) = -1;
+          id(scan_out) = "Podržani ID=HHLL: ";
+          id(scan_result).publish_state("Sken u tijeku (nekoliko minuta)...");
+    web_server: {sorting_group_id: g_info, sorting_weight: 300}
+
+  - platform: template
+    name: "Servis obavljen (nuliraj brojač)"
+    on_press:
+      - lambda: |-
+          auto t = id(sntp_time).now();
+          id(srv_sec) = 0; id(srv_starts) = 0;
+          id(srv_epoch) = t.is_valid() ? (uint32_t) t.timestamp : 0;
+          ESP_LOGI("servis", "Brojač servisa nuliran");
+    web_server: {sorting_group_id: g_stat, sorting_weight: 115}
+
+  - platform: restart
+    name: "Ponovno pokreni ESP"
+    web_server: {sorting_group_id: g_info, sorting_weight: 210}
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP adresa"
+      web_server: {sorting_group_id: g_info, sorting_weight: 192}
+    ssid:
+      id: wifi_ssid_now
+      name: "Wi-Fi mreža"
+      web_server: {sorting_group_id: g_info, sorting_weight: 193}
+    bssid:
+      name: "Spojen na uređaj (MAC)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 194}
+    scan_results:
+      name: "Vidljive mreže (zadnje pretraživanje)"
+      web_server: {sorting_group_id: g_info, sorting_weight: 195}
+
+  - platform: template
+    name: "Kod greške"
+    update_interval: 5s
+    lambda: |-
+      if (id(rstate) != 3 || std::isnan(id(oem_kod).state)) return {"—"};
+      int k = (int) id(oem_kod).state;
+      if (k == 0 && !id(kotao_greska).state) return {"OK"};
+      return {opis_greske(k)};             // Viessmann: kod s displeja u hex (F4 = 244) + opis iz uputa
+    web_server: {sorting_group_id: g_stanje, sorting_weight: 5}
+
+  - platform: template
+    name: "Povijest grešaka (najnovije prvo)"
+    update_interval: 30s
+    lambda: |-
+      auto &h = id(err_hist);
+      auto fmt = [](uint32_t ep, const char *f) -> std::string {
+        if (ep < 1000000000UL) return std::string("?");
+        return ESPTime::from_epoch_local((time_t) ep).strftime(f);
+      };
+      std::string out;
+      for (int i = 0; i < 10; i++) {
+        uint32_t s = h[i * 3], e = h[i * 3 + 1], k = h[i * 3 + 2];
+        if (k == 0) break;
+        char b[96];
+        if (e == 0)
+          snprintf(b, sizeof(b), "%s %02X još traje", fmt(s, "%d.%m %H:%M").c_str(), (unsigned) (k & 0xFF));
+        else
+          snprintf(b, sizeof(b), "%s %02X → %s (%u min)", fmt(s, "%d.%m %H:%M").c_str(), (unsigned) (k & 0xFF),
+                   fmt(e, "%H:%M").c_str(), (unsigned) (s > 1000000000UL && e > s ? (e - s + 59) / 60 : 0));
+        if (!out.empty()) out += " | ";
+        out += b;
+      }
+      if (out.empty()) out = "nema zapisanih grešaka";
+      return {out};
+    web_server: {sorting_group_id: g_stanje, sorting_weight: 6}
+
+  - platform: template
+    name: "Zaštita od smrzavanja (ESP)"
+    update_interval: 5s
+    lambda: |-
+      if (id(rstate) != 3) return {"na termostatu (štiti kotao sam)"};
+      if (id(frost_active)) return {"AKTIVNA – grijem na 20 °C"};
+      return {"spremno (uključuje se kad je polaz ispod 8 °C)"};
+    web_server: {sorting_group_id: g_stanje, sorting_weight: 9}
+
+  - platform: template
+    name: "Zadnji servis"
+    update_interval: 60s
+    lambda: |-
+      if (id(srv_epoch) < 1000000000UL) return {"nije zapisan"};
+      return {ESPTime::from_epoch_local((time_t) id(srv_epoch)).strftime("%d.%m.%Y.")};
+    web_server: {sorting_group_id: g_stat, sorting_weight: 113}
+
+  - platform: template
+    id: scan_result
+    name: "Sken – rezultat"
+    web_server: {sorting_group_id: g_info, sorting_weight: 301}
+
+  - platform: template
+    id: ign_log_ts
+    name: "Zadnja paljenja (najnovije prvo)"
+    web_server: {sorting_group_id: g_stat, sorting_weight: 100}
+
+  - platform: template
+    name: "Zaštita od čestog paljenja"
+    update_interval: 5s
+    lambda: |-
+      uint32_t pause = (uint32_t) id(min_pauza_min).state * 60000UL;
+      if (pause == 0) return {"samo kotlova (~5 min)"};
+      if (id(ch_off_at) != 0 && (millis() - id(ch_off_at)) < pause) {
+        char buf[48];
+        snprintf(buf, sizeof(buf), "PAUZA, još %u s", (unsigned) ((pause - (millis() - id(ch_off_at))) / 1000));
+        return {buf};
+      }
+      return {"spremno"};
+    web_server: {sorting_group_id: g_stanje, sorting_weight: 8}
+
+  - platform: template
+    id: nacin_rada
+    name: "Način rada"
+    update_interval: 1s
+    lambda: |-
+      uint32_t now = millis();
+      uint32_t t = (now - id(state_since)) / 1000;
+      char buf[64];
+      switch (id(rstate)) {
+        case 0: {
+          if ((int32_t)(id(test1_until) - now) > 0 || (int32_t)(id(test2_until) - now) > 0) return {"TEST releja"};
+          if (id(tvornicki).state) return {"TERMOSTAT (ručno)"};
+          if (id(trazi_ha).state && !(api::global_api_server && api::global_api_server->is_connected()))
+            return {"TERMOSTAT (čekam Home Assistant)"};
+          uint32_t wait = id(prvi_pokusaj) ? 60 : (uint32_t) id(cekanje_min).state * 60;
+          snprintf(buf, sizeof(buf), "TERMOSTAT, pokušaj OT za %u s", (unsigned) (t < wait ? wait - t : 0));
+          return {buf};
+        }
+        case 1: snprintf(buf, sizeof(buf), "ULAZ: termostat odspojen, OT za %u s",
+                         (unsigned) ((uint32_t) id(odmak_s).state > t ? (uint32_t) id(odmak_s).state - t : 0));
+                return {buf};
+        case 2: snprintf(buf, sizeof(buf), "POKUŠAJ: čekam kotao (%u / %u s)", (unsigned) t, (unsigned) id(pokusaj_s).state);
+                return {buf};
+        case 3: return {"OPENTHERM"};
+        case 4: return {"IZLAZ: OT odspojen, vraćam termostat"};
+      }
+      return {"?"};
+    web_server: {sorting_group_id: g_nacin, sorting_weight: 10}
+
+interval:
+  # ======================= Logika releja i fail-safe =======================
+  - interval: 1s
+    then:
+      - lambda: |-
+          uint32_t now = millis();
+          uint32_t in_state = now - id(state_since);
+          uint32_t odmak = (uint32_t) id(odmak_s).state * 1000UL;
+          bool manual = id(tvornicki).state;
+
+          if (id(sim_ot).state && id(relej2).state) id(ot_last_ok) = now;
+          bool ot_fresh = id(ot_last_ok) != 0 &&
+                          (now - id(ot_last_ok)) < (uint32_t) id(ot_timeout_s).state * 1000UL;
+
+          // Home Assistant: provjerava se samo ako je uključeno "zahtijevaj vezu s HA"
+          bool ha_conn = api::global_api_server != nullptr && api::global_api_server->is_connected();
+          if (ha_conn) id(ha_last_ok) = now;
+          bool ha_ok = !id(trazi_ha).state ||
+                       (id(ha_last_ok) != 0 && (now - id(ha_last_ok)) < (uint32_t) id(ha_timeout_min).state * 60000UL);
+          bool ha_now = !id(trazi_ha).state || ha_conn;
+
+          auto go = [&](int s, const char *msg) {
+            id(rstate) = s; id(state_since) = now;
+            ESP_LOGI("releji", "%s", msg);
+          };
+
+          switch (id(rstate)) {
+            case 0: {  // TERMOSTAT
+              // nakon restarta (struja, novi program) prvi pokušaj već nakon 1 min; nakon kvara OT puno čekanje
+              uint32_t wait_ms = id(prvi_pokusaj) ? 60000UL : (uint32_t) id(cekanje_min).state * 60000UL;
+              if (!manual && ha_now && in_state >= wait_ms) {
+                id(prvi_pokusaj) = false;
+                go(1, "ULAZ: odspajam termostat (relej 1)");
+              }
+              break;
+            }
+            case 1:  // ULAZ
+              if (manual || !ha_now) go(4, "Prekid ulaza (ručno ili nema HA)");
+              else if (in_state >= odmak) go(2, "POKUŠAJ: spajam OpenTherm (relej 2), čekam odgovor kotla");
+              break;
+            case 2:  // POKUŠAJ
+              if (manual || !ha_now) go(4, "Prekid pokušaja (ručno ili nema HA)");
+              else if (id(ot_last_ok) != 0 && (int32_t)(id(ot_last_ok) - id(state_since)) > 0)
+                go(3, "OPENTHERM: kotao odgovara");
+              else if (in_state >= (uint32_t) id(pokusaj_s).state * 1000UL)
+                go(4, "Kotao ne odgovara, vraćam termostat");
+              break;
+            case 3:  // OPENTHERM
+              if (manual) go(4, "Ručno na termostat");
+              else if (!ot_fresh) go(4, "FAIL-SAFE: kotao ne odgovara, vraćam termostat");
+              else if (!ha_ok) go(4, "FAIL-SAFE: nema Home Assistanta, vraćam termostat");
+              break;
+            case 4:  // IZLAZ
+              if (in_state >= odmak) go(0, "TERMOSTAT: termostat ponovno spojen (relej 1 off)");
+              break;
+          }
+
+          // dijagnostički sken: prekini izvan OT; preskoči upit bez odgovora nakon 3 s
+          if (id(scan_active) && id(rstate) != 3) {
+            id(scan_active) = false; id(scan_wait_id) = -1;
+            id(scan_result).publish_state("Sken prekinut: izašli smo iz OpenTherm načina");
+          } else if (id(scan_active) && id(scan_wait_id) >= 0 && now - id(scan_wait_since) > 3000) {
+            id(scan_wait_id) = -1;
+            id(scan_idx)++; if (id(scan_idx) == 4) id(scan_idx)++;
+            if (id(scan_idx) > 127) { id(scan_active) = false; id(scan_result).publish_state(id(scan_out)); }
+          }
+
+          bool t1 = id(rstate) == 0 && (int32_t)(id(test1_until) - now) > 0;
+          bool t2 = id(rstate) == 0 && (int32_t)(id(test2_until) - now) > 0;
+          bool want1 = (id(rstate) >= 1) || t1;
+          bool want2 = (id(rstate) == 2 || id(rstate) == 3) || t2;
+
+          if (want2 != id(relej2).state) {
+            if (want2) id(relej2).turn_on(); else id(relej2).turn_off();
+            if (!want2) {
+              // OT odspojen: vrijednosti s kotla više nisu važeće -> NA / nepoznato
+              for (auto *s : {id(kotao_polaz), id(kotao_mod), id(kotao_tv_temp), id(kotao_vanjska), id(kotao_tv_set), id(oem_kod)}) s->publish_state(NAN);
+              for (auto *b : {id(kotao_plamen), id(kotao_ch), id(kotao_tv), id(kotao_greska), id(kotao_gr_plamena), id(kotao_servis),
+                              id(kotao_blokada), id(kotao_tlak), id(kotao_zrak), id(kotao_pregrijavanje)}) b->invalidate_state();
+              id(ot_pct) = NAN;
+            }
+            ESP_LOGI("releji", "Relej 2 (OT linija): %s", want2 ? "UKLJUČEN" : "isključen");
+          }
+          if (want1 != id(relej1).state) {
+            if (want1) id(relej1).turn_on(); else id(relej1).turn_off();
+            ESP_LOGI("releji", "Relej 1 (termostat): %s", want1 ? "UKLJUČEN (termostat odspojen)" : "isključen (termostat spojen)");
+          }
+
+  # ======================= Wi-Fi: povratak na _plus =======================
+  # ESPHome bira mrežu samo pri spajanju. Ako je ESP na glavnoj mreži, svakih 30 min pretraži mreže;
+  # ako se _plus vidi barem 10 dB jače, Wi-Fi se isključi i ponovno uključi (bez restarta ESP-a,
+  # releji i kotao se ne diraju). Najviše jednom u 6 sati.
+  - interval: 1s
+    then:
+      - lambda: |-
+          static const char *PLUS = "YOUR_EXTENDER_SSID";   // 2.12.2026. pojačivač
+          auto *w = wifi::global_wifi_component;
+          uint32_t now = millis();
+          // 10.11.2026.: ESP je zapeo bez Wi-Fi-ja 08:32–09:03 i nije našao mrežu ni kad se _plus vratio
+          // (spojio se tek nakon iskapčanja). 30 min bez Wi-Fi-ja → restart. Sigurno: nakon 15 min bez HA
+          // kotao je već na Salusu, a pri restartu releji otpuste = opet Salus.
+          static uint32_t zadnje_spojen = 0;
+          if (w->is_connected() || zadnje_spojen == 0) {
+            zadnje_spojen = now;
+          } else if (now - zadnje_spojen >= 30UL * 60000UL) {
+            ESP_LOGW("wifi_plus", "30 min bez Wi-Fi-ja – restart ESP-a");
+            App.safe_reboot();
+          }
+          if (id(wifi_enable_at) != 0 && (int32_t)(now - id(wifi_enable_at)) >= 0) {
+            id(wifi_enable_at) = 0;
+            w->enable();
+            return;
+          }
+          if (!w->is_connected() || id(wifi_ssid_now).state == PLUS) { id(plus_scan_at) = 0; return; }
+          if (id(plus_scan_at) == 0) {
+            if (now - id(plus_check_at) >= 30UL * 60000UL || id(plus_check_at) == 0) {
+              id(plus_check_at) = now;
+              if (now < 5UL * 60000UL) return;          // prvih 5 min nakon pokretanja ne diraj
+              id(plus_scan_at) = now;
+              ESP_LOGI("wifi_plus", "Spojen na glavnu mrežu, tražim %s", PLUS);
+              w->force_roam_check();
+            }
+            return;
+          }
+          if (now - id(plus_scan_at) < 20000UL) return; // pričekaj rezultate pretraživanja
+          id(plus_scan_at) = 0;
+          int cur = w->wifi_rssi();
+          int best = -127;
+          for (auto &r : w->get_scan_result()) {
+            auto s = r.get_ssid();
+            if (std::string(s.c_str(), s.size()) == PLUS && r.get_rssi() > best) best = r.get_rssi();
+          }
+          if (best == -127) { ESP_LOGI("wifi_plus", "%s nije vidljiv", PLUS); return; }
+          ESP_LOGI("wifi_plus", "%s %d dBm, trenutno %d dBm", PLUS, best, cur);
+          if (best < cur + 10) return;
+          if (id(plus_switch_at) != 0 && now - id(plus_switch_at) < 6UL * 3600000UL) {
+            ESP_LOGI("wifi_plus", "Prespajanje preskočeno (već prespojeno u zadnjih 6 h)");
+            return;
+          }
+          id(plus_switch_at) = now;
+          ESP_LOGI("wifi_plus", "Prespajam na %s", PLUS);
+          w->disable();
+          id(wifi_enable_at) = now + 2000;
+
+  # ======================= Zaštita od smrzavanja, povijest grešaka, servis =======================
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto t = id(sntp_time).now();
+          uint32_t ep = t.is_valid() ? (uint32_t) t.timestamp : 1;   // 1 = vrijeme nepoznato
+
+          // Brojač servisa kreće od prvog trenutka kad je poznato vrijeme
+          if (id(srv_epoch) == 0 && t.is_valid()) id(srv_epoch) = ep;
+
+          // --- Zaštita od smrzavanja (samo OT; na termostatu kotao štiti sam, upute str. 73) ---
+          float tp = id(kotao_polaz).state;
+          if (id(rstate) != 3) {
+            if (id(frost_active)) ESP_LOGI("smrzavanje", "Izlaz iz OT – zaštitu preuzima kotao");
+            id(frost_active) = false;
+          } else if (!id(frost_active) && !std::isnan(tp) && tp < 8.0f) {
+            id(frost_active) = true;
+            ESP_LOGW("smrzavanje", "Polaz %.1f °C < 8 °C – UKLJUČUJEM grijanje na 20 °C", tp);
+          } else if (id(frost_active) && !std::isnan(tp) && tp >= 20.0f) {
+            id(frost_active) = false;
+            ESP_LOGI("smrzavanje", "Polaz %.1f °C – zaštita od smrzavanja gotova", tp);
+          }
+
+          // --- Povijest grešaka (samo dok smo u OT i imamo svjež podatak s kotla) ---
+          if (id(rstate) != 3 || std::isnan(id(oem_kod).state) || !id(kotao_greska).has_state()) return;
+          int code = (int) id(oem_kod).state;
+          int cur = (id(kotao_greska).state || code != 0) ? code : -1;
+          auto &h = id(err_hist);
+          if (id(err_cur) == -2) {                       // prvi podatak nakon pokretanja
+            if (h[2] != 0 && h[1] == 0) {                // zadnji zapis je ostao otvoren
+              if (cur >= 0 && (int) (h[2] & 0xFF) == cur) { id(err_cur) = cur; return; }   // ista greška traje
+              h[1] = ep;                                 // zatvori stari zapis
+            }
+            id(err_cur) = -1;
+          }
+          if (cur == id(err_cur)) return;
+          if (id(err_cur) >= 0 && h[1] == 0) h[1] = ep;  // stara greška završila
+          if (cur >= 0) {
+            for (int i = 29; i >= 3; i--) h[i] = h[i - 3];
+            h[0] = ep; h[1] = 0; h[2] = (uint32_t) cur | 0x100;
+            ESP_LOGW("greska", "Nova greška kotla: %s", opis_greske(cur).c_str());
+          } else {
+            ESP_LOGI("greska", "Greška kotla nestala");
+          }
+          id(err_cur) = cur;
+
+  # ======================= Statistika plamenika i dnevnik paljenja =======================
+  # Broji se samo u OT načinu. Snaga: ~6,1 kW (Qmin) + modulacija prema 26 kW (grijanje) / 30,5 kW (TV).
+  # Plin: kWh / 9,45 (G20). Sve je PROCJENA.
+  - interval: 1s
+    then:
+      - lambda: |-
+          bool flame = id(rstate) == 3 && id(kotao_plamen).state;
+          bool dhw = id(kotao_tv).state;
+          if (flame && !id(flame_prev)) {
+            id(burn_is_dhw) = dhw;
+            if (dhw) id(starts_dhw)++; else id(starts_ch)++;
+            id(starts_today)++;
+            id(srv_starts)++;
+            char e[64];
+            auto t = id(sntp_time).now();
+            std::string ts = t.is_valid() ? t.strftime("%d.%m %H:%M:%S") : std::string("--:--");
+            long pauza = id(last_flame_off) ? (long) ((millis() - id(last_flame_off)) / 1000) : -1;
+            snprintf(e, sizeof(e), "%s %s pauza %lds polaz %.1f", ts.c_str(), dhw ? "TV" : "GR", pauza, id(kotao_polaz).state);
+            ESP_LOGI("plamenik", "Paljenje: %s", e);
+            std::string log = std::string(e) + (id(ign_log).empty() ? "" : " | ") + id(ign_log);
+            int cnt = 0; size_t pos = 0;
+            while ((pos = log.find(" | ", pos)) != std::string::npos) { if (++cnt >= 10) { log = log.substr(0, pos); break; } pos += 3; }
+            id(ign_log) = log;
+            id(ign_log_ts).publish_state(log);
+          }
+          if (flame && dhw) id(burn_is_dhw) = true;
+          if (!flame && id(flame_prev)) {
+            id(last_flame_off) = millis();
+            if (!id(burn_is_dhw)) id(ch_off_at) = millis();
+            // Detektor (upute str. 54): plamen grijanja ugašen, a polaz je još > 3 K ispod zadanog,
+            // grijanje je traženo -> kotao se gasi "sam od sebe" (recirkulacija dimnih plinova, tlak plina?).
+            if (id(rstate) == 3 && !id(burn_is_dhw) && (id(ot_ch_en).state || id(frost_active))) {
+              float tp = id(kotao_polaz).state;
+              float tz = id(frost_active) ? 20.0f : id(ot_tset).state;
+              if (!std::isnan(tp) && !std::isnan(tz) && tp < tz - 3.0f) {
+                id(ispod_cnt)++; id(ispod_today)++;
+                char w[64];
+                snprintf(w, sizeof(w), " ! UGAŠEN ISPOD ZADANE: polaz %.1f, zadano %.0f", tp, tz);
+                ESP_LOGW("plamenik", "Plamen ugašen ispod zadane: polaz %.1f, zadano %.0f", tp, tz);
+                std::string &log = id(ign_log);
+                size_t p = log.find(" | ");
+                log.insert(p == std::string::npos ? log.size() : p, w);
+                id(ign_log_ts).publish_state(log);
+              }
+            }
+          }
+          if (flame) {
+            if (id(burn_is_dhw)) id(sec_dhw)++; else id(sec_ch)++;
+            id(sec_today)++;
+            id(srv_sec)++;
+            float mod = id(kotao_mod).state;
+            if (std::isnan(mod)) mod = 0;
+            // 4.12.2026. plinomjer, grijanje na 3 trake: 0 % ~6,6 kW, 50 % 10,7 kW, 100 % 15,5 kW (bilo 6,1..26)
+            // topla voda: nije mjereno (6,1..30,5 po pločici). Promjena traka snage → ponoviti mjerenje.
+            float pmin = id(burn_is_dhw) ? 6.1f : 6.3f;
+            float pmax = id(burn_is_dhw) ? 30.5f : 15.5f;
+            float kw = pmin + mod / 100.0f * (pmax - pmin);
+            id(kw_now) = kw;
+            id(kwh_total) += kw / 3600.0f;
+            id(kwh_today) += kw / 3600.0f;
+          } else {
+            id(kw_now) = 0;
+          }
+          id(flame_prev) = flame;
